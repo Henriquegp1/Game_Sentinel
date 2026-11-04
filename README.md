@@ -1,4 +1,4 @@
-# Match Alarm
+# Game Sentinel
 
 **Licença:** este projeto é gratuito para uso pessoal e não-comercial, sob a [PolyForm Noncommercial License 1.0.0](LICENSE). Uso comercial (venda, revenda ou distribuição paga) não é permitido sem autorização do autor. **Autor:** Henrique Gonçalves Pereira — [github.com/Henriquegp1](https://github.com/Henriquegp1) Se quiser apoiar o projeto, considere uma doação: https://ko-fi.com/henweekz
 
@@ -13,7 +13,7 @@ somente captura de tela, `mss` e template matching do OpenCV.
 
 - **Cliente PC:** interface CustomTkinter, captura de tela, calibração,
   template matching e servidor WebSocket autenticado.
-- **Celular Android:** aplicativo complementar `OwAlarm`, que recebe o aviso,
+- **Celular Android:** aplicativo complementar Game Sentinel, que recebe o aviso,
   toca o som configurado e vibra mesmo em segundo plano ou com a tela apagada.
 - **Confirmação:** o celular envia uma resposta JSON depois de tocar o alarme;
   essa confirmação aparece no diagnóstico e no histórico do PC.
@@ -153,7 +153,7 @@ python -m scripts.teste_matching
 No Windows, os dados graváveis ficam em:
 
 ```text
-%APPDATA%\OwAlarm
+%APPDATA%\GameSentinel
 ```
 
 Ali são armazenados:
@@ -162,10 +162,10 @@ Ali são armazenados:
 - `credentials.json`: credenciais protegidas;
 - `template_partida_encontrada.png`: template calibrado.
 
-Os logs do aplicativo ficam em `owalarm.log`, com rotação automática e até
+Os logs do aplicativo ficam em `gamesentinel.log`, com rotação automática e até
 três arquivos de backup.
 
-Os arquivos dos jogos ficam em `%APPDATA%\OwAlarm\perfis\<nome-do-jogo>`.
+Os arquivos dos jogos ficam em `%APPDATA%\GameSentinel\perfis\<nome-do-jogo>`.
 
 Os arquivos são gravados de forma atômica. Atualizar ou desinstalar o
 programa não deve apagar a calibração, a senha ou o template.
@@ -314,7 +314,7 @@ installer/              script do Inno Setup
 
 Versões prontas ficam na página de releases:
 
-<https://github.com/Henriquegp1/App-Alarme/releases>
+<https://github.com/Henriquegp1/Alarme-Overwach/releases>
 
 Para Windows, baixe `GameSentinel-Setup-VERSAO.exe`. O APK do Android é
 publicado separadamente na mesma release quando disponível.

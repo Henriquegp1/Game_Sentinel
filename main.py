@@ -10,7 +10,7 @@ from gui import App
 def configurar_logging() -> None:
     pasta_logs = diretorio_dados()
     os.makedirs(pasta_logs, exist_ok=True)
-    caminho_log = os.path.join(pasta_logs, "owalarm.log")
+    caminho_log = os.path.join(pasta_logs, "gamesentinel.log")
     handler = RotatingFileHandler(
         caminho_log,
         maxBytes=1_000_000,

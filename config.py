@@ -19,7 +19,14 @@ def diretorio_dados() -> str:
         base = os.environ.get("APPDATA") or os.path.expanduser("~\\AppData\\Roaming")
     else:
         base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
-    return os.path.join(base, "OwAlarm")
+    caminho_novo = os.path.join(base, "GameSentinel")
+    caminho_legado = os.path.join(base, "OwAlarm")
+    if not os.path.exists(caminho_novo) and os.path.exists(caminho_legado):
+        try:
+            shutil.copytree(caminho_legado, caminho_novo)
+        except OSError:
+            return caminho_legado
+    return caminho_novo
 
 
 def _arquivo_dados(nome: str) -> str:
@@ -153,8 +160,8 @@ TEMPLATE_PATH = ARQUIVO_TEMPLATE
 # observando falsos positivos/negativos nos seus testes.
 THRESHOLD = carregar_threshold()
 
-# Intervalo entre capturas, em segundos (1 FPS conforme especificado).
-INTERVALO_CAPTURA = 1.0
+# Intervalo entre capturas, em segundos (4 FPS para detecção ultra-rápida em ~250ms).
+INTERVALO_CAPTURA = 0.25
 
 # Depois de detectar um match, ignora novas detecções por N segundos
 # para não disparar o alarme várias vezes seguidas pela mesma partida.

@@ -19,7 +19,7 @@ import mss
 import numpy as np
 
 
-logger = logging.getLogger("overwatch_alarm.monitor")
+logger = logging.getLogger("game_sentinel.monitor")
 
 
 class MonitorPartida(threading.Thread):
@@ -30,19 +30,30 @@ class MonitorPartida(threading.Thread):
             return 0.0
         melhor_confianca = 0.0
         try:
-            for escala in (0.80, 0.85, 0.90, 0.95, 1.0, 1.05, 1.10, 1.15, 1.20):
+            # Testa primeiro a escala original (1.0) para resposta instantânea
+            if frame.shape[0] >= template.shape[0] and frame.shape[1] >= template.shape[1]:
+                resultado = cv2.matchTemplate(frame, template, cv2.TM_CCOEFF_NORMED)
+                _, confianca_maxima, _, _ = cv2.minMaxLoc(resultado)
+                melhor_confianca = float(confianca_maxima)
+                if melhor_confianca >= 0.80:
+                    return min(1.0, melhor_confianca)
+
+            # Se a escala 1.0 não atingir alta confiança, testa variações de escala
+            for escala in (0.95, 1.05, 0.90, 1.10, 0.85, 1.15):
                 altura = max(1, int(template.shape[0] * escala))
                 largura = max(1, int(template.shape[1] * escala))
+                if frame.shape[0] < altura or frame.shape[1] < largura:
+                    continue
                 template_ajustado = cv2.resize(
                     template, (largura, altura), interpolation=cv2.INTER_LINEAR,
                 )
-                if frame.shape[0] < altura or frame.shape[1] < largura:
-                    continue
                 resultado = cv2.matchTemplate(
                     frame, template_ajustado, cv2.TM_CCOEFF_NORMED,
                 )
                 _, confianca_maxima, _, _ = cv2.minMaxLoc(resultado)
                 melhor_confianca = max(melhor_confianca, float(confianca_maxima))
+                if melhor_confianca >= 0.85:
+                    break
             return max(0.0, min(1.0, melhor_confianca))
         except cv2.error:
             return 0.0
@@ -90,7 +101,7 @@ class MonitorPartida(threading.Thread):
         self._ultimo_evento_cooldown = 0.0
         self._cooldown_ate = 0.0
         self._serie_consecutiva = 0
-        self._match_consecutivo = 2
+        self._match_consecutivo = 1
 
         self._parar_flag = threading.Event()
 
@@ -103,7 +114,12 @@ class MonitorPartida(threading.Thread):
         self._tentativas_total = 0  # contador de tentativas
         self._erros_total = 0  # contador de falhas
 
-        self.template = cv2.imread(template_path, cv2.IMREAD_GRAYSCALE)
+        template_color = cv2.imread(template_path, cv2.IMREAD_COLOR)
+        if template_color is not None:
+            self.template = cv2.cvtColor(template_color, cv2.COLOR_RGB2GRAY)
+        else:
+            self.template = cv2.imread(template_path, cv2.IMREAD_GRAYSCALE)
+
         if self.template is None:
             raise FileNotFoundError(
                 f"Template não encontrado ou inválido: {template_path}. "
@@ -179,7 +195,8 @@ a cima do threshold num único frame, sem exigir que a tela fique
         return False
 
     def run(self):
-        with mss.MSS() as sct:
+        sct = mss.MSS()
+        try:
             while not self._parar_flag.is_set():
                 inicio = time.time()
                 self._tentativas_total += 1
@@ -192,11 +209,16 @@ a cima do threshold num único frame, sem exigir que a tela fique
                     # Falha transitoria do Windows ao capturar a tela
                     # (tela bloqueada, monitor dormindo, troca de
                     # resolucao, alternancia fullscreen exclusivo).
-                    # Nao derruba a thread inteira -- so pula esse frame
-                    # e tenta de novo no proximo ciclo.
-                    logger.warning("Falha na captura; tentando novamente: %s", e)
+                    # Nao derruba a thread inteira -- reinicia a instancia
+                    # mss para recuperar o contexto de tela.
+                    logger.warning("Falha na captura; reiniciando MSS: %s", e)
                     self._registrar_erro("CAPTURA_FALHOU", str(e))
                     self._serie_consecutiva = 0
+                    try:
+                        sct.close()
+                    except Exception:
+                        pass
+                    sct = mss.MSS()
                     self._esperar_com_flag(self.intervalo)
                     continue
                 except Exception as e:
@@ -265,6 +287,11 @@ a cima do threshold num único frame, sem exigir que a tela fique
 
                 decorrido = time.time() - inicio
                 self._esperar_com_flag(max(0.0, self.intervalo - decorrido))
+        finally:
+            try:
+                sct.close()
+            except Exception:
+                pass
 
 
     def _esperar_com_flag(self, segundos: float):

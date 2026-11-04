@@ -35,5 +35,5 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=['assets/logo_talon.ico'],
+    icon=['assets/logo_game_sentinel.ico'],
 )

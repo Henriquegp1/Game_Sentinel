@@ -30,7 +30,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect, status
 import auth
 
 app = FastAPI()
-logger = logging.getLogger("overwatch_alarm.server")
+logger = logging.getLogger("game_sentinel.server")
 
 # Segundos sem nenhuma mensagem do celular antes do servidor mandar um
 # ping de verificação. Depois de _MAX_PINGS_SEM_RESPOSTA pings seguidos
@@ -425,10 +425,19 @@ class ServidorThread(threading.Thread):
         _server_loop = loop
         try:
             loop.run_until_complete(self._server.serve())
+        except OSError as e:
+            if getattr(e, "winerror", None) == 10048 or "10048" in str(e):
+                logger.error("Porta %s em uso (WinError 10048). Verifique se o app já está rodando.", self._config.port)
+                _avisar_evento(f"Erro: Porta {self._config.port} em uso")
+            else:
+                logger.error("Erro de E/S no servidor: %s", e)
+                _avisar_evento(f"Erro no servidor: {e}")
+        except Exception as e:
+            logger.exception("Erro no servidor: %s", e)
+            _avisar_evento(f"Erro no servidor: {e}")
         finally:
             if not self._server.should_exit:
                 logger.error("Servidor encerrou inesperadamente")
-                _avisar_evento("Servidor encerrou inesperadamente")
             _server_loop = None
             loop.close()
 

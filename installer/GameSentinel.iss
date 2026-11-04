@@ -1,8 +1,8 @@
 #define MyAppName "GameSentinel"
 #ifndef MyAppVersion
-	#define MyAppVersion "1.1.0"
+	#define MyAppVersion "1.1.1"
 #endif
-#define MyAppPublisher "OwAlarm"
+#define MyAppPublisher "Game Sentinel"
 #define MyAppExeName "GameSentinel.exe"
 
 [Setup]
@@ -19,7 +19,7 @@ SolidCompression=yes
 WizardStyle=modern
 PrivilegesRequired=admin
 ArchitecturesInstallIn64BitMode=x64compatible
-SetupIconFile=..\assets\logo_talon.ico
+SetupIconFile=..\assets\logo_game_sentinel.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 CloseApplications=yes
 

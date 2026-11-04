@@ -62,5 +62,5 @@ else:
         recorte_height=h,
         imagem_recortada=recorte,
     )
-    print(f"Calibracao salva em %APPDATA%\\OwAlarm: {regiao}")
+    print(f"Calibracao salva em %APPDATA%\\GameSentinel: {regiao}")
     print("Pronto — nao precisa editar config.py nem copiar arquivos manualmente.")

@@ -79,7 +79,7 @@ class App(ctk.CTk):
         self.configure(fg_color=theme.BG_APP)
 
         try:
-            self.iconbitmap(recurso_path("assets/logo_talon.ico"))
+            self.iconbitmap(recurso_path("assets/logo_game_sentinel.ico"))
         except Exception:
             pass  # não trava o app se o ícone não existir nessa máquina
 
@@ -103,7 +103,7 @@ class App(ctk.CTk):
         self._eventos: list[tuple[str, str, str]] = []  # (hora, texto, cor) -- só em memória
         self._evento_ativo = perfis.evento_ativo_perfil(self._perfil_ativo)
         self._threshold = perfis.carregar_threshold_evento(self._perfil_ativo, self._evento_ativo)
-        self._logo_img = self._carregar_logo(recurso_path("assets/logo_talon.png"), size=(56, 56))
+        self._logo_img = self._carregar_logo(recurso_path("assets/logo_game_sentinel.png"), size=(56, 56))
         self._qr_oculto = carregar_qr_oculto()
         self._scroll_configuracoes = None
 
@@ -208,7 +208,7 @@ class App(ctk.CTk):
         frame_marca.pack(pady=(60, 10), padx=20)
 
         self._splash_logo_img = self._carregar_logo(
-            recurso_path("assets/logo_talon.png"), size=(150, 150),
+            recurso_path("assets/logo_game_sentinel.png"), size=(150, 150),
         )
         if self._splash_logo_img is not None:
             ctk.CTkLabel(frame_marca, image=self._splash_logo_img, text="").pack(side="left", padx=(0, 14))
@@ -822,7 +822,7 @@ class App(ctk.CTk):
     def _on_match(self):
         notificar_partida_encontrada()
         # Dispara notificação de desktop mesmo se minimizado
-        icone_path = recurso_path("assets/logo_talon.ico")
+        icone_path = recurso_path("assets/logo_game_sentinel.ico")
         notificacoes.notificar_partida(icone_path if os.path.exists(icone_path) else None)
 
         def atualizar():

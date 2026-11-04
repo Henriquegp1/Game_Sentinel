@@ -108,3 +108,21 @@ def test_perfil_pode_excluir_evento(monkeypatch, tmp_path):
 
     with pytest.raises(ValueError, match="não pode ser removido"):
         perfis.excluir_evento_perfil("Minecraft", "Principal")
+
+
+def test_padronizar_eventos_preserva_regiao_captura():
+    dados = {
+        "threshold": 0.85,
+        "regiao_captura": {"top": 100, "left": 200, "width": 300, "height": 150},
+        "eventos": {
+            "Principal": {
+                "threshold": 0.85,
+                "regiao_captura": {"top": 100, "left": 200, "width": 300, "height": 150},
+                "template": "/path/to/template.png"
+            }
+        }
+    }
+    padronizado = perfis._padronizar_eventos_config(dados)
+    assert padronizado["eventos"]["Principal"]["regiao_captura"] == {"top": 100, "left": 200, "width": 300, "height": 150}
+    assert padronizado["eventos"]["Principal"]["template"] == "/path/to/template.png"
+

@@ -83,14 +83,27 @@ def _padronizar_eventos_config(dados: dict) -> dict:
     eventos = dados.get("eventos")
     if not isinstance(eventos, dict) or not eventos:
         threshold = dados.get("threshold", _THRESHOLD_PADRAO)
-        dados["eventos"] = {NOME_EVENTO_PADRAO: {"threshold": threshold}}
+        evento_padrao = {"threshold": threshold}
+        if "regiao_captura" in dados:
+            evento_padrao["regiao_captura"] = dados["regiao_captura"]
+        dados["eventos"] = {NOME_EVENTO_PADRAO: evento_padrao}
     else:
-        dados["eventos"] = {
-            str(nome): {"threshold": float(info.get("threshold", _THRESHOLD_PADRAO)) if isinstance(info, dict) else _THRESHOLD_PADRAO}
-            for nome, info in eventos.items()
-        }
+        novos_eventos = {}
+        for nome, info in eventos.items():
+            if isinstance(info, dict):
+                item = dict(info)
+                item["threshold"] = float(info.get("threshold", _THRESHOLD_PADRAO))
+            else:
+                item = {"threshold": _THRESHOLD_PADRAO}
+            novos_eventos[str(nome)] = item
+        dados["eventos"] = novos_eventos
+
     if NOME_EVENTO_PADRAO not in dados["eventos"]:
-        dados["eventos"][NOME_EVENTO_PADRAO] = {"threshold": dados.get("threshold", _THRESHOLD_PADRAO)}
+        evento_padrao = {"threshold": dados.get("threshold", _THRESHOLD_PADRAO)}
+        if "regiao_captura" in dados:
+            evento_padrao["regiao_captura"] = dados["regiao_captura"]
+        dados["eventos"][NOME_EVENTO_PADRAO] = evento_padrao
+
     evento_ativo = dados.get("evento_ativo")
     if evento_ativo not in dados["eventos"]:
         dados["evento_ativo"] = NOME_EVENTO_PADRAO
@@ -284,7 +297,7 @@ def salvar_threshold(nome: str, valor: float) -> float:
     dados = _padronizar_eventos_config(_carregar_config_perfil(nome))
     evento_ativo = dados.get("evento_ativo", NOME_EVENTO_PADRAO)
     threshold = min(0.90, max(0.70, round(float(valor), 2)))
-    dados["eventos"][evento_ativo] = {"threshold": threshold}
+    dados["eventos"].setdefault(evento_ativo, {})["threshold"] = threshold
     dados["threshold"] = threshold
     _salvar_config_perfil(nome, dados)
     return threshold
@@ -301,7 +314,7 @@ def salvar_threshold_evento(nome: str, evento: str, valor: float) -> float:
     dados = _padronizar_eventos_config(_carregar_config_perfil(nome))
     evento = _nome_seguro(evento)
     threshold = min(0.90, max(0.70, round(float(valor), 2)))
-    dados["eventos"][evento] = {"threshold": threshold}
+    dados["eventos"].setdefault(evento, {})["threshold"] = threshold
     if evento == dados.get("evento_ativo"):
         dados["threshold"] = threshold
     _salvar_config_perfil(nome, dados)

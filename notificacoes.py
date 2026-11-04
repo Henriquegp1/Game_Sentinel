@@ -1,6 +1,6 @@
 # notificacoes.py
 """
-Sistema de notificações de desktop para o Overwatch Match Alarm.
+Sistema de notificações de desktop do Game Sentinel.
 Dispara alertas visuais mesmo com a janela minimizada.
 """
 
@@ -10,7 +10,7 @@ import logging
 from typing import Optional
 
 
-logger = logging.getLogger("overwatch_alarm.notificacoes")
+logger = logging.getLogger("game_sentinel.notificacoes")
 
 
 class NotificadorDesktop:
@@ -77,8 +77,14 @@ class NotificadorDesktop:
                 return True
 
             elif self.tipo == "windows_nativo":
-                # Usa PowerShell para Toast nativo do Windows 10/11
-                return self._notificar_windows_nativo(titulo, mensagem, duracao)
+                # Usa PowerShell para Toast nativo do Windows 10/11 (em thread separada para não travar o loop)
+                import threading
+                threading.Thread(
+                    target=self._notificar_windows_nativo,
+                    args=(titulo, mensagem, duracao),
+                    daemon=True,
+                ).start()
+                return True
 
             elif self.tipo == "notify_send":
                 # Linux: notify-send
@@ -111,40 +117,31 @@ class NotificadorDesktop:
         try:
             import subprocess
 
-            # Escapa as aspas no PowerShell
-            titulo_escaped = titulo.replace('"', '\\"')
-            mensagem_escaped = mensagem.replace('"', '\\"')
+            titulo_escaped = titulo.replace("'", "''")
+            mensagem_escaped = mensagem.replace("'", "''")
 
-            ps_script = f"""
-            [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null
-            [Windows.UI.Notifications.ToastNotification, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null
-            [Windows.Data.Xml.Dom.XmlDocument, System.Xml.XmlDocument, ContentType = WindowsRuntime] > $null
+            ps_script = (
+                "[void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]; "
+                "[void][Windows.UI.Notifications.ToastNotification, Windows.UI.Notifications, ContentType = WindowsRuntime]; "
+                "[void][Windows.Data.Xml.Dom.XmlDocument, System.Xml.XmlDocument, ContentType = WindowsRuntime]; "
+                "$APP_ID = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe'; "
+                f"$template = '<toast><visual><binding template=\"ToastText02\"><text id=\"1\">{titulo_escaped}</text><text id=\"2\">{mensagem_escaped}</text></binding></visual><audio src=\"ms-winsoundevent:Notification.Default\"/></toast>'; "
+                "$xml = New-Object Windows.Data.Xml.Dom.XmlDocument; "
+                "$xml.LoadXml($template); "
+                "$toast = New-Object Windows.UI.Notifications.ToastNotification $xml; "
+                "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($APP_ID).Show($toast)"
+            )
 
-            $APP_ID = 'OwAlarm'
-
-            $template = @"
-            <toast>
-                <visual>
-                    <binding template="ToastText02">
-                        <text id="1">{titulo_escaped}</text>
-                        <text id="2">{mensagem_escaped}</text>
-                    </binding>
-                </visual>
-            </toast>
-            "@
-
-            $xml = New-Object Windows.Data.Xml.Dom.XmlDocument
-            $xml.LoadXml($template)
-            $toast = New-Object Windows.UI.Notifications.ToastNotification $xml
-            [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($APP_ID).Show($toast)
-            """
-
-            subprocess.run(
-                ["powershell", "-NoProfile", "-Command", ps_script],
+            creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+            res = subprocess.run(
+                ["powershell", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", ps_script],
                 check=False,
                 capture_output=True,
+                creationflags=creationflags,
             )
-            return True
+            if res.returncode != 0:
+                logger.warning("PowerShell Toast retornou código %d: %s", res.returncode, res.stderr.decode('utf-8', errors='ignore'))
+            return res.returncode == 0
 
         except Exception as e:
             logger.warning("Falha ao enviar notificação via PowerShell: %s", e)

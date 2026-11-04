@@ -1,6 +1,6 @@
 # theme.py
 """
-Paleta e fontes centralizadas do Overwatch Match Alarm.
+Paleta e fontes centralizadas do Game Sentinel.
 
 Ideia: nenhum widget deve ter um hex "cru" espalhado pelo código.
 Se quiser ajustar o visual, mexe aqui — não em 6 lugares diferentes.
