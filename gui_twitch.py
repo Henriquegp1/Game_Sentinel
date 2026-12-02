@@ -99,7 +99,6 @@ class TelaTwitchMixin:
             card4, text="Executar esta ação (em vez de notificar o celular)",
             variable=self._acao_var_ativa, command=self._acao_alternar,
             font=theme.font_corpo_bold(13), text_color=theme.TEXT_PRIMARY,
-            wraplength=420,
         ).pack(padx=16, anchor="w", pady=(0, 6))
         ctk.CTkLabel(
             card4,
