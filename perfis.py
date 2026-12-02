@@ -8,7 +8,8 @@ from config import diretorio_dados, recurso_path, salvar_json_atomico
 
 NOME_PERFIL_PADRAO = "Overwatch"
 NOME_EVENTO_PADRAO = "Principal"
-PERFIS_PRINCIPAIS = (NOME_PERFIL_PADRAO, "Dead by Daylight", "Valorant")
+NOME_PERFIL_TWITCH = "Twitch"
+PERFIS_PRINCIPAIS = (NOME_PERFIL_PADRAO, "Dead by Daylight", "Valorant", NOME_PERFIL_TWITCH)
 _MAX_NOME = 40
 _THRESHOLD_PADRAO = 0.80
 
@@ -16,6 +17,7 @@ _IDENTIDADES = {
     "Overwatch": {"cor": "#3E9BD9", "fundo": "#131415"},
     "Dead by Daylight": {"cor": "#C94B4B", "fundo": "#171415"},
     "Valorant": {"cor": "#E56B7A", "fundo": "#151619"},
+    NOME_PERFIL_TWITCH: {"cor": "#9146FF", "fundo": "#131415"},
 }
 
 _LOGOS = {
@@ -281,6 +283,25 @@ def logo_perfil(nome: str) -> str | None:
         return None
     caminho_absoluto = recurso_path(caminho)
     return caminho_absoluto if os.path.exists(caminho_absoluto) else None
+
+
+def carregar_acao_evento(nome_perfil: str, nome_evento: str) -> dict | None:
+    """Ação configurada no evento (clique, texto, ativa), ou None."""
+    dados = _padronizar_eventos_config(_carregar_config_perfil(nome_perfil))
+    evento = dados["eventos"].get(_nome_seguro(nome_evento), {})
+    acao = evento.get("acao")
+    return dict(acao) if isinstance(acao, dict) else None
+
+
+def salvar_acao_evento(nome_perfil: str, nome_evento: str, acao: dict | None) -> None:
+    """Grava a ação no evento. None remove a ação e volta a notificar."""
+    dados = _padronizar_eventos_config(_carregar_config_perfil(nome_perfil))
+    evento = dados["eventos"].setdefault(_nome_seguro(nome_evento), {})
+    if acao is None:
+        evento.pop("acao", None)
+    else:
+        evento["acao"] = dict(acao)
+    _salvar_config_perfil(nome_perfil, dados)
 
 
 def carregar_threshold(nome: str) -> float:

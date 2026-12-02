@@ -16,7 +16,7 @@ def test_criar_perfil_persiste_e_seleciona(monkeypatch, tmp_path):
     assert perfis.criar_perfil("Dead by Daylight") == "Dead by Daylight"
     assert perfis.perfil_ativo() == "Dead by Daylight"
     assert perfis.listar_perfis() == [
-        "Dead by Daylight", "Overwatch", "Valorant",
+        "Dead by Daylight", "Overwatch", "Valorant", "Twitch",
     ]
     assert perfis.caminhos_perfil("Dead by Daylight")["template"].endswith(
         "Dead by Daylight\\template_partida_encontrada.png"

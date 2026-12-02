@@ -16,6 +16,7 @@ from PIL import Image, ImageTk
 
 import json
 
+import acao_twitch
 import auth
 import calibracao
 import eventos
@@ -101,6 +102,7 @@ class App(TelaTwitchMixin, ctk.CTk):
         self._ultimo_evento_cooldown = 0.0
         self._ultima_confianca_exibida = None
         self._ultima_atualizacao_confianca = 0.0
+        self._controle_acao = None
         self._eventos: list[tuple[str, str, str]] = []  # (hora, texto, cor) -- só em memória
         self._evento_ativo = perfis.evento_ativo_perfil(self._perfil_ativo)
         self._threshold = perfis.carregar_threshold_evento(self._perfil_ativo, self._evento_ativo)
@@ -588,6 +590,15 @@ class App(TelaTwitchMixin, ctk.CTk):
             )
             return
 
+        # Evento com ação ativa: a detecção executa a ação na tela em vez de
+        # tocar o alarme no celular.
+        acao = perfis.carregar_acao_evento(self._perfil_ativo, self._evento_ativo)
+        self._controle_acao = None
+        if acao_twitch.acao_ativa(acao):
+            self._controle_acao = acao_twitch.ControleAcao(
+                acao, self._threshold, on_resultado=self._on_acao_resultado,
+            )
+
         self._monitor.start()
 
         self.label_status.configure(text="● Monitorando...", text_color=theme.GREEN_OK)
@@ -780,6 +791,7 @@ class App(TelaTwitchMixin, ctk.CTk):
         if self._monitor:
             self._monitor.parar()
             self._monitor = None
+        self._controle_acao = None
 
         self.label_status.configure(text="● Pronto para iniciar", text_color=theme.BLUE)
         self._atualizar_status_confianca()
@@ -835,6 +847,12 @@ class App(TelaTwitchMixin, ctk.CTk):
         self.after(3000, voltar_para_status_anterior)
 
     def _on_match(self):
+        controle = self._controle_acao
+        if controle is not None:
+            # Roda na thread do monitor. O resultado volta pela GUI.
+            controle.ao_detectar()
+            return
+
         notificar_partida_encontrada()
         # Dispara notificação de desktop mesmo se minimizado
         icone_path = recurso_path("assets/logo_game_sentinel.ico")
@@ -851,6 +869,13 @@ class App(TelaTwitchMixin, ctk.CTk):
 
         self.after(0, atualizar)
 
+    def _on_acao_resultado(self, sucesso: bool):
+        """Chamado pela ação (thread do monitor): registra no histórico."""
+        extra = "ação executada" if sucesso else "falha na ação"
+        self.after(0, lambda: self._registrar_evento(
+            tipo_evento=eventos.TipoEvento.PARTIDA_ENCONTRADA, descricao_extra=extra,
+        ))
+
     def _atualizar_cooldown(self):
         restante = max(0.0, self._cooldown_ate - time.monotonic())
         if restante > 0 and self.btn_parar.cget("state") == "normal":
@@ -864,6 +889,8 @@ class App(TelaTwitchMixin, ctk.CTk):
 
     def _on_near_match(self, confianca: float):
         """Atualiza apenas o diagnóstico visual, sem poluir o histórico."""
+        if self._controle_acao is not None:
+            self._controle_acao.ao_medir(confianca)
         agora = time.monotonic()
         if (
             self._ultima_confianca_exibida is not None
@@ -1333,8 +1360,8 @@ class App(TelaTwitchMixin, ctk.CTk):
         self.btn_calibracao_config.pack(padx=16, pady=(0, 8))
 
         ctk.CTkButton(
-            card_sistema, text="🎬  Ação Twitch", width=260,
-            command=lambda: self._mostrar_tela(self.tela_twitch),
+            card_sistema, text="🎬  Ação do evento", width=260,
+            command=lambda: self._mostrar_tela(self.tela_twitch, ao_entrar=self._acao_preparar),
             fg_color=theme.BLUE, hover_color=theme.BLUE_HOVER,
             text_color=theme.TEXT_PRIMARY, font=theme.font_corpo_bold(13),
             corner_radius=8,
@@ -2242,7 +2269,6 @@ class App(TelaTwitchMixin, ctk.CTk):
     def _ao_fechar(self):
         self._encerrando = True
         self.parar()
-        self._parar_twitch()
         self._parar_servidor()
         self.destroy()
 

@@ -1,121 +1,43 @@
 # acao_twitch.py
 #
-# Ação automática na tela, independente de jogos e de perfis.
+# Ação executada quando um evento de perfil é detectado.
 #
-# Fluxo: um vigia observa uma área da tela. Quando a imagem marcada
-# (ex.: um baú) aparece, o app clica num ponto fixo, digita um texto e
-# pressiona Enter. O disparo só se rearma depois que a imagem sai da
-# tela, então uma imagem que fica parada não gera envios em série.
+# Em vez de enviar o alarme ao celular, o evento pode executar uma
+# sequência na tela: clicar num ponto fixo, digitar uma mensagem e
+# pressionar Enter. A ação é um dado do evento (perfis.py), então usa a
+# calibração, o limiar de confiança e a ativação do próprio perfil.
 #
-# As partes puras (config, geometria, montagem dos passos) rodam em
-# qualquer sistema e são testadas. Clique, teclado e leitura do cursor
-# usam a API do Windows via ctypes, sem dependências extras.
+# Clique, teclado e leitura do cursor usam a API do Windows via ctypes,
+# sem dependências extras. Nenhuma chamada muda o modo DPI do processo:
+# cursor, clique e captura do mss usam sempre a mesma escala.
 
 import ctypes
-import json
 import logging
 import os
 import time
 
-import config
+logger = logging.getLogger("game_sentinel.acao")
 
-logger = logging.getLogger("game_sentinel.twitch")
-
-NOME_CONFIG = "twitch_acao.json"
-NOME_TEMPLATE = "twitch_bau.png"
-MARGEM_BUSCA_PX = 150
-INTERVALO_VARREDURA = 0.3
-COOLDOWN_APOS_DISPARO = 3.0
-THRESHOLD_PADRAO = 0.80
-TEXTO_PADRAO = "!abrir"
 ESPERA_APOS_CLIQUE = 0.25
 ESPERA_ANTES_ENTER = 0.10
+MARGEM_REARME = 0.05
 
 
 # ----------------------------------------------------------------------
-# Configuração
+# Dados da ação
 # ----------------------------------------------------------------------
 
-def caminho_config() -> str:
-    return os.path.join(config.diretorio_dados(), NOME_CONFIG)
-
-
-def caminho_template() -> str:
-    return os.path.join(config.diretorio_dados(), NOME_TEMPLATE)
-
-
-def config_padrao() -> dict:
-    return {
-        "ativo": False,
-        "regiao": None,
-        "clique": None,
-        "texto": TEXTO_PADRAO,
-        "threshold": THRESHOLD_PADRAO,
-    }
-
-
-def carregar_config() -> dict:
-    """Lê a configuração salva. Arquivo ausente ou inválido vira o padrão."""
-    dados = config_padrao()
-    try:
-        with open(caminho_config(), encoding="utf-8") as arquivo:
-            lidos = json.load(arquivo)
-        if isinstance(lidos, dict):
-            dados.update({k: v for k, v in lidos.items() if k in dados})
-    except (OSError, ValueError):
-        pass
-    return dados
-
-
-def salvar_config(dados: dict) -> None:
-    config.salvar_json_atomico(caminho_config(), dados)
-
-
-def configuracao_completa(dados: dict, template: str | None = None) -> bool:
-    """Pronta para ligar: área, ponto de clique, texto e imagem do baú."""
-    caminho = template if template is not None else caminho_template()
+def acao_ativa(acao) -> bool:
+    """Um evento executa ação só se ela estiver ligada e completa."""
     return (
-        dados.get("regiao") is not None
-        and dados.get("clique") is not None
-        and bool((dados.get("texto") or "").strip())
-        and os.path.exists(caminho)
+        isinstance(acao, dict)
+        and bool(acao.get("ativa"))
+        and acao.get("clique") is not None
+        and bool((acao.get("texto") or "").strip())
     )
 
 
-# ----------------------------------------------------------------------
-# Geometria
-# ----------------------------------------------------------------------
-
-def retangulo_de_cantos(p1: tuple, p2: tuple) -> dict:
-    """Converte dois cantos (em qualquer ordem) num retângulo mss."""
-    (x1, y1), (x2, y2) = p1, p2
-    return {
-        "left": int(min(x1, x2)),
-        "top": int(min(y1, y2)),
-        "width": int(max(1, abs(x2 - x1))),
-        "height": int(max(1, abs(y2 - y1))),
-    }
-
-
-def regiao_de_busca(bau: dict, margem: int = MARGEM_BUSCA_PX) -> dict:
-    """Área onde o vigia procura a imagem: o próprio baú com uma margem.
-
-    A margem permite que o baú esteja um pouco deslocado do lugar
-    marcado. Sem ela, o template não teria onde deslizar.
-    """
-    return {
-        "left": max(0, bau["left"] - margem),
-        "top": max(0, bau["top"] - margem),
-        "width": bau["width"] + 2 * margem,
-        "height": bau["height"] + 2 * margem,
-    }
-
-
-# ----------------------------------------------------------------------
-# Montagem dos passos (puro, testável)
-# ----------------------------------------------------------------------
-
-def montar_passos(clique: tuple | None, texto: str) -> list:
+def montar_passos(clique, texto: str) -> list:
     """Sequência: clicar no campo, esperar, digitar, esperar, Enter."""
     if clique is None:
         raise ValueError("Ponto de clique não marcado")
@@ -129,6 +51,54 @@ def montar_passos(clique: tuple | None, texto: str) -> list:
         ("esperar", ESPERA_ANTES_ENTER),
         ("enter",),
     ]
+
+
+# ----------------------------------------------------------------------
+# Controle do disparo
+# ----------------------------------------------------------------------
+
+class ControleAcao:
+    """Decide quando executar a ação de um evento.
+
+    Rearme: depois de um disparo, só executa de novo quando a confiança
+    cai abaixo de (limiar - 0,05), ou seja, quando a imagem sai da tela.
+    Uma imagem que fica parada não gera envios repetidos. Não há
+    intervalo de tempo.
+    """
+
+    def __init__(self, acao: dict, threshold: float, executor=None, on_resultado=None):
+        self._passos = montar_passos(acao["clique"], acao["texto"])
+        self._limite_rearme = float(threshold) - MARGEM_REARME
+        self._executor = executor or executar_passos
+        self._on_resultado = on_resultado
+        self._armado = True
+
+    @property
+    def armado(self) -> bool:
+        return self._armado
+
+    def ao_detectar(self) -> bool:
+        """Chamado quando o evento é detectado. Retorna True se executou."""
+        if not self._armado:
+            return False
+        self._armado = False
+        try:
+            self._executor(self._passos)
+            sucesso = True
+        except Exception:
+            logger.exception("Falha ao executar a ação do evento")
+            sucesso = False
+        if self._on_resultado is not None:
+            try:
+                self._on_resultado(sucesso)
+            except Exception:
+                logger.exception("Callback da ação falhou")
+        return True
+
+    def ao_medir(self, confianca: float) -> None:
+        """Alimentado a cada leitura de confiança, para o rearme."""
+        if confianca < self._limite_rearme:
+            self._armado = True
 
 
 # ----------------------------------------------------------------------
@@ -183,25 +153,11 @@ _VK_RETURN = 0x0D
 
 def _user32():
     if os.name != "nt":
-        raise RuntimeError("A ação automática só funciona no Windows")
+        raise RuntimeError("A ação só funciona no Windows")
     return ctypes.windll.user32
 
 
-def ativar_dpi_awareness() -> None:
-    """Coordenadas do mss e do mouse só batem se o processo for DPI-aware.
-
-    Sem isso, em telas com escala de 125% ou 150% o clique cai deslocado.
-    """
-    if os.name != "nt":
-        return
-    try:
-        ctypes.windll.user32.SetProcessDPIAware()
-    except (AttributeError, OSError):
-        pass
-
-
 def posicao_cursor() -> tuple:
-    ativar_dpi_awareness()
     ponto = _POINT()
     _user32().GetCursorPos(ctypes.byref(ponto))
     return (ponto.x, ponto.y)
@@ -227,7 +183,6 @@ def _entrada_tecla(vk: int = 0, scan: int = 0, flags: int = 0) -> _INPUT:
 
 
 def clicar(x: int, y: int) -> None:
-    ativar_dpi_awareness()
     _user32().SetCursorPos(int(x), int(y))
     _enviar([
         _entrada_mouse(_MOUSEEVENTF_LEFTDOWN),
@@ -269,84 +224,3 @@ def executar_passos(passos: list) -> None:
             apertar_enter()
         else:
             raise ValueError(f"Passo desconhecido: {tipo}")
-
-
-def salvar_template_bau(bau: dict, caminho: str) -> None:
-    """Captura o recorte do baú e grava como template PNG."""
-    import cv2
-    import mss
-    import numpy as np
-
-    ativar_dpi_awareness()
-    with mss.MSS() as sct:
-        frame = np.array(sct.grab(bau))
-    bgr = cv2.cvtColor(frame, cv2.COLOR_BGRA2BGR)
-    os.makedirs(os.path.dirname(caminho) or ".", exist_ok=True)
-    if not cv2.imwrite(caminho, bgr):
-        raise OSError(f"Não foi possível gravar a imagem em {caminho}")
-
-
-# ----------------------------------------------------------------------
-# Vigia
-# ----------------------------------------------------------------------
-
-class VigiaTwitch:
-    """Observa a área do baú e executa a ação ao aparecer.
-
-    Rearme: depois de um disparo, só dispara de novo quando a confiança
-    cai abaixo do limite (o baú saiu da tela). Não há intervalo de tempo.
-    """
-
-    def __init__(self, cfg: dict, caminho_imagem: str, on_disparo=None):
-        self._cfg = dict(cfg)
-        self._caminho_imagem = caminho_imagem
-        self._on_disparo = on_disparo
-        self._monitor = None
-        self._armado = True
-
-    def iniciar(self) -> None:
-        from monitor import MonitorPartida
-
-        self._monitor = MonitorPartida(
-            regiao=self._cfg["regiao"],
-            template_path=self._caminho_imagem,
-            threshold=float(self._cfg["threshold"]),
-            intervalo=INTERVALO_VARREDURA,
-            cooldown=COOLDOWN_APOS_DISPARO,
-            on_match=self._ao_detectar,
-            on_near_match=self._ao_medir_confianca,
-        )
-        self._monitor.start()
-
-    def parar(self) -> None:
-        if self._monitor is not None:
-            self._monitor.parar()
-            self._monitor = None
-
-    @property
-    def ativo(self) -> bool:
-        return self._monitor is not None
-
-    def _ao_medir_confianca(self, confianca: float) -> None:
-        if confianca < self._cfg["threshold"] - 0.05:
-            self._armado = True
-
-    def _ao_detectar(self) -> None:
-        if not self._armado:
-            return
-        self._armado = False
-        try:
-            passos = montar_passos(self._cfg["clique"], self._cfg["texto"])
-            logger.info("Ação Twitch: imagem detectada, executando")
-            executar_passos(passos)
-            self._avisar(True)
-        except Exception:
-            logger.exception("Falha ao executar a ação Twitch")
-            self._avisar(False)
-
-    def _avisar(self, sucesso: bool) -> None:
-        if self._on_disparo is not None:
-            try:
-                self._on_disparo(sucesso)
-            except Exception:
-                logger.exception("Callback da ação Twitch falhou")

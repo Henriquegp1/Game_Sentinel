@@ -9,9 +9,10 @@ na mesma rede local.
 O projeto não acessa a memória do jogo e não injeta código. A detecção usa
 somente captura de tela, `mss` e template matching do OpenCV.
 
-A ação **Ação Twitch** é uma exceção: ela simula clique e teclado na janela
-que estiver em primeiro plano. Não depende de jogos e é descrita na seção
-própria abaixo.
+Um evento de perfil pode também executar uma **ação na tela** (clicar, digitar
+e pressionar Enter) em vez de tocar o alarme no celular. Essa ação simula
+clique e teclado na janela que estiver em primeiro plano. Veja a seção
+**Ação do evento** abaixo.
 
 ## Como funciona
 
@@ -126,36 +127,35 @@ python -m scripts.calibrar_regiao
 python -m scripts.teste_matching
 ```
 
-## Ação Twitch
+## Ação do evento
 
-A ação Twitch vigia uma área da tela e, quando uma imagem marcada aparece
-(por exemplo, um baú), clica num ponto fixo, digita uma mensagem e pressiona
-Enter. Serve para qualquer aplicativo, não só para jogos, e não usa perfis.
+O perfil **Twitch** vem pronto. Qualquer evento de qualquer perfil pode
+executar uma ação na tela quando for detectado. Assim a ação usa a mesma
+calibração, o mesmo limiar de confiança e a mesma ativação dos demais perfis.
 
-Configure em **Configurações > Ferramentas do sistema > Ação Twitch**:
+Configuração:
 
-1. **Imagem do baú:** calibre como na tela de Calibração. Escolha o monitor,
-   clique em **Capturar tela**, dê zoom se precisar e arraste um retângulo
-   sobre o baú. Depois clique em **Salvar baú**.
-2. **Onde clicar:** clique em **Marcar ponto de clique** e posicione o mouse
-   no campo onde a mensagem deve ser digitada.
-3. **Mensagem:** o texto padrão é `!abrir`. O Enter é sempre pressionado depois.
-4. **Ativação:** ligue **Ação automática**. Quando a imagem aparecer, o app
-   executa a sequência.
+1. Selecione o perfil e o evento na tela principal.
+2. Em **Configurações > Ferramentas do sistema > Calibração**, calibre a imagem
+   do evento como de costume: escolha o monitor, capture a tela e arraste o
+   retângulo sobre a imagem.
+3. Em **Configurações > Ferramentas do sistema > Ação do evento**:
+   - marque o **ponto de clique** com o mouse (contagem de 3 segundos);
+   - defina a **mensagem** (padrão `!abrir`); o Enter é sempre pressionado;
+   - ligue **Executar esta ação**. Desligada, o evento volta a tocar o alarme
+     no celular.
+4. Inicie a captura. Ajuste o limiar de confiança do evento se precisar.
 
 Regras de funcionamento:
 
-- A área de busca é a imagem marcada com uma margem de 150 px. Se a imagem
-  aparecer longe do lugar marcado, ela não será encontrada.
-- Depois de um disparo, a ação só volta a disparar quando a imagem sai da
-  tela. Uma imagem parada não gera envios repetidos.
-- O limiar de confiança é fixo em `0.80` nesta tela.
-- O teste **Testar agora** espera 3 segundos e envia a mensagem na janela que
-  estiver ativa. Confirme antes que a janela certa está em primeiro plano.
-- Ao abrir o programa, a ação volta ligada se estava ligada ao fechá-lo.
-
-Esta funcionalidade depende de estar em Windows com DPI configurado como
-aparece na tela. Se o clique cair deslocado, verifique a escala do monitor.
+- A ação é executada na thread de detecção, sem passar pelo celular.
+- Depois de um disparo, o evento só executa de novo quando a confiança cai
+  abaixo de `limiar - 0,05`, ou seja, quando a imagem sai da tela. Uma imagem
+  parada não gera envios repetidos. Não há intervalo de tempo.
+- Ao alterar o ponto de clique ou a mensagem com a captura ligada, pare e
+  inicie a captura para aplicar.
+- **Testar agora** espera 3 segundos e envia na janela que estiver ativa.
+  Deixe a janela de destino em primeiro plano antes de clicar no teste.
 
 ## Conexão e segurança
 
@@ -196,7 +196,8 @@ Ali são armazenados:
 - `config.json`: limiar de detecção e configurações;
 - `credentials.json`: credenciais protegidas;
 - `template_partida_encontrada.png`: template calibrado.
-- `twitch_acao.json` e `twitch_bau.png`: configuração e imagem da ação Twitch.
+- a ação de cada evento fica no `config.json` do perfil, dentro de
+  `perfis\<nome-do-perfil>`.
 
 Os logs do aplicativo ficam em `gamesentinel.log`, com rotação automática e até
 três arquivos de backup.
@@ -269,8 +270,8 @@ python -m pytest -q
 
 Os testes cobrem autenticação, servidor WebSocket, persistência de
 configurações, perfis de jogos, captura/template matching, callbacks e
-controle de sessões duplicadas, e a ação Twitch (geometria, montagem dos
-passos, configuração e rearme do disparo).
+controle de sessões duplicadas, e a ação do evento (validação, montagem dos
+passos, rearme do disparo e gravação por evento no perfil).
 
 ## Rotina para cada alteração
 
@@ -339,8 +340,8 @@ server.py               servidor FastAPI/WebSocket
 auth.py                 token, senha e rate limiting
 monitor.py              captura e template matching
 calibracao.py           calibração pela interface
-acao_twitch.py          ação automática: clique, texto e Enter
-gui_twitch.py           tela de configuração da ação Twitch
+acao_twitch.py          ação do evento: clique, texto, Enter e rearme
+gui_twitch.py           tela Ação do evento
 config.py               configurações e dados persistentes
 eventos.py              tipos do histórico e diagnóstico
 notificacoes.py         notificações de desktop
