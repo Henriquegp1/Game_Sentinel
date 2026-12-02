@@ -1,6 +1,6 @@
 #define MyAppName "GameSentinel"
 #ifndef MyAppVersion
-	#define MyAppVersion "1.1.2"
+	#define MyAppVersion "1.1.3"
 #endif
 #define MyAppPublisher "Game Sentinel"
 #define MyAppExeName "GameSentinel.exe"

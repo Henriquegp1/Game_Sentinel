@@ -134,9 +134,9 @@ Enter. Serve para qualquer aplicativo, não só para jogos, e não usa perfis.
 
 Configure em **Configurações > Ferramentas do sistema > Ação Twitch**:
 
-1. **Imagem do baú:** clique em **Marcar baú**. Mova o mouse para o canto
-   superior esquerdo da imagem, espere a contagem de 3 segundos, depois mova
-   para o canto inferior direito e espere de novo. O app captura esse recorte.
+1. **Imagem do baú:** calibre como na tela de Calibração. Escolha o monitor,
+   clique em **Capturar tela**, dê zoom se precisar e arraste um retângulo
+   sobre o baú. Depois clique em **Salvar baú**.
 2. **Onde clicar:** clique em **Marcar ponto de clique** e posicione o mouse
    no campo onde a mensagem deve ser digitada.
 3. **Mensagem:** o texto padrão é `!abrir`. O Enter é sempre pressionado depois.
