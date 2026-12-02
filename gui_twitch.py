@@ -248,12 +248,34 @@ class TelaTwitchMixin:
             theme.GREEN_OK if ligar else theme.YELLOW_ALERT,
         )
         self._acao_aviso_reinicio()
+        self._aplicar_modo_acao()
+
+    def _aplicar_modo_acao(self):
+        """Com a ação do evento ativa, a tela principal esconde a parte do
+        celular (IP, QR, tokens) e o botão de teste envia a mensagem."""
+        if not hasattr(self, "btn_testar_alarme"):
+            return
+        acao = perfis.carregar_acao_evento(self._perfil_ativo, self._evento_ativo)
+        if at.acao_ativa(acao):
+            self.frame_conexao.pack_forget()
+            self.btn_testar_alarme.configure(
+                text="🔔  Testar mensagem", command=self._acao_testar,
+            )
+        else:
+            try:
+                self.frame_conexao.pack(pady=10, padx=20, fill="x", after=self.frame_controle)
+            except Exception:
+                self.frame_conexao.pack(pady=10, padx=20, fill="x")
+            self.btn_testar_alarme.configure(
+                text="🔔  Testar alarme", command=self._testar_alarme,
+            )
 
     def _acao_testar(self):
         if self._acao_ocupado:
             return
+        acao = self._acao_carregar()
         try:
-            at.montar_passos(self._acao_carregar()["clique"], self._acao_var_texto.get())
+            at.montar_passos(acao["clique"], acao["texto"])
         except ValueError as erro:
             self._acao_mostrar_msg(str(erro), theme.RED_DANGER)
             return
@@ -265,7 +287,7 @@ class TelaTwitchMixin:
 
     def _acao_executar_teste(self):
         acao = self._acao_carregar()
-        passos = at.montar_passos(acao["clique"], self._acao_var_texto.get())
+        passos = at.montar_passos(acao["clique"], acao["texto"])
 
         def rodar():
             try:
@@ -280,3 +302,4 @@ class TelaTwitchMixin:
     def _acao_finalizar_teste(self, texto, cor):
         self._acao_ocupado = False
         self._acao_mostrar_msg(texto, cor)
+

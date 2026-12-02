@@ -65,9 +65,10 @@ def capturar_monitor(indice_monitor: int) -> tuple[Image.Image, dict]:
     pra converter coordenadas do recorte em coordenadas absolutas).
     """
     with mss.MSS() as sct:
-        monitor = sct.monitors[indice_monitor]
+        monitor = dict(sct.monitors[indice_monitor])
         frame = sct.grab(monitor)
         img = Image.frombytes("RGB", frame.size, frame.rgb)
+    monitor["indice"] = indice_monitor
     return img, monitor
 
 
@@ -93,12 +94,17 @@ def salvar_calibracao(monitor: dict, recorte_left: int, recorte_top: int,
     caminho_template = caminhos["template"]
     os.makedirs(os.path.dirname(caminho_template), exist_ok=True)
 
-    regiao_absoluta = {
-        "top": max(0, monitor["top"] + recorte_top - _MARGEM_BUSCA_PX),
-        "left": max(0, monitor["left"] + recorte_left - _MARGEM_BUSCA_PX),
+    # Região guardada RELATIVA ao monitor. Assim ela continua certa mesmo
+    # que o monitor mude de posição, e a tela observada pode ser trocada
+    # sem recalibrar. Não se aplica max(0, ...) em coordenada absoluta:
+    # monitores à esquerda do principal têm left negativo.
+    regiao_relativa = {
+        "top": max(0, recorte_top - _MARGEM_BUSCA_PX),
+        "left": max(0, recorte_left - _MARGEM_BUSCA_PX),
         "width": recorte_width + 2 * _MARGEM_BUSCA_PX,
         "height": recorte_height + 2 * _MARGEM_BUSCA_PX,
     }
+    regiao_absoluta = _regiao_no_monitor(regiao_relativa, monitor)
 
     imagem_recortada.save(caminho_template)
 
@@ -106,6 +112,8 @@ def salvar_calibracao(monitor: dict, recorte_left: int, recorte_top: int,
     dados["evento_ativo"] = nome_evento
     dados["eventos"].setdefault(nome_evento, {})
     dados["eventos"][nome_evento]["regiao_captura"] = regiao_absoluta
+    dados["eventos"][nome_evento]["regiao_relativa"] = regiao_relativa
+    dados["eventos"][nome_evento]["monitor_index"] = monitor.get("indice")
     dados["eventos"][nome_evento]["template"] = caminho_template
     dados["threshold"] = dados["eventos"][nome_evento].get("threshold", perfis._THRESHOLD_PADRAO)
     dados["regiao_captura"] = regiao_absoluta
@@ -119,15 +127,97 @@ def salvar_calibracao(monitor: dict, recorte_left: int, recorte_top: int,
     return regiao_absoluta
 
 
+def _regiao_no_monitor(regiao_relativa: dict, monitor: dict) -> dict:
+    """Converte uma região relativa ao monitor em coordenadas absolutas."""
+    return {
+        "top": monitor["top"] + regiao_relativa["top"],
+        "left": monitor["left"] + regiao_relativa["left"],
+        "width": regiao_relativa["width"],
+        "height": regiao_relativa["height"],
+    }
+
+
+def _monitor_por_indice(indice: int) -> dict | None:
+    for m in listar_monitores():
+        if m["indice"] == indice:
+            return m["monitor"]
+    return None
+
+
+def tela_observada(nome_perfil: str = perfis.NOME_PERFIL_PADRAO,
+                   nome_evento: str | None = None) -> int | None:
+    """Índice do monitor onde o evento é procurado, ou None se não definido."""
+    nome_evento = nome_evento or perfis.evento_ativo_perfil(nome_perfil)
+    dados = perfis._padronizar_eventos_config(perfis._carregar_config_perfil(nome_perfil))
+    return dados["eventos"].get(nome_evento, {}).get("monitor_index")
+
+
+def definir_tela_observada(nome_perfil: str, nome_evento: str, indice: int) -> dict:
+    """Escolhe a tela onde o evento é procurado, sem recalibrar.
+
+    A região é mantida na mesma posição relativa dentro do monitor escolhido.
+    Retorna a nova região absoluta.
+    """
+    monitores = {m["indice"]: m["monitor"] for m in listar_monitores()}
+    if indice not in monitores:
+        raise ValueError("A tela escolhida não está disponível.")
+
+    dados = perfis._padronizar_eventos_config(perfis._carregar_config_perfil(nome_perfil))
+    evento = dados["eventos"].setdefault(nome_evento, {})
+    relativa = evento.get("regiao_relativa")
+
+    if relativa is None:
+        # Calibração antiga, guardada só em coordenadas absolutas. Descobre
+        # em qual monitor atual a região está e converte.
+        absoluta = evento.get("regiao_captura") or dados.get("regiao_captura")
+        if not absoluta:
+            raise ValueError("Calibre o evento antes de escolher a tela observada.")
+        origem = next(
+            (
+                m for m in monitores.values()
+                if m["left"] <= absoluta["left"] < m["left"] + m["width"]
+                and m["top"] <= absoluta["top"] < m["top"] + m["height"]
+            ),
+            None,
+        )
+        if origem is None:
+            raise ValueError("A região calibrada não está em nenhuma tela atual.")
+        relativa = {
+            "top": absoluta["top"] - origem["top"],
+            "left": absoluta["left"] - origem["left"],
+            "width": absoluta["width"],
+            "height": absoluta["height"],
+        }
+
+    nova_absoluta = _regiao_no_monitor(relativa, monitores[indice])
+    evento["regiao_relativa"] = relativa
+    evento["regiao_captura"] = nova_absoluta
+    evento["monitor_index"] = indice
+    if dados.get("evento_ativo") == nome_evento:
+        dados["regiao_captura"] = nova_absoluta
+        dados["monitor_index"] = indice
+    perfis._salvar_config_perfil(nome_perfil, dados)
+    return nova_absoluta
+
+
 def carregar_regiao_salva(nome_perfil: str = perfis.NOME_PERFIL_PADRAO,
                          nome_evento: str | None = None) -> dict | None:
     """
     Lê a região calibrada previamente, se existir. Retorna None se
     nunca foi calibrado por essa tela.
+
+    Se o evento guarda região relativa e a tela observada ainda existe,
+    a região absoluta é recalculada com a posição atual do monitor.
     """
     nome_evento = nome_evento or perfis.evento_ativo_perfil(nome_perfil)
     dados = perfis._padronizar_eventos_config(perfis._carregar_config_perfil(nome_perfil))
     evento = dados["eventos"].get(nome_evento, {})
+    relativa = evento.get("regiao_relativa")
+    indice = evento.get("monitor_index")
+    if relativa and indice is not None:
+        monitor = _monitor_por_indice(indice)
+        if monitor is not None:
+            return _regiao_no_monitor(relativa, monitor)
     regiao = evento.get("regiao_captura") or dados.get("regiao_captura")
     if regiao and all(k in regiao for k in ("top", "left", "width", "height")):
         return regiao

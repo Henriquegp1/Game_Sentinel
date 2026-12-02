@@ -637,6 +637,7 @@ class App(TelaTwitchMixin, ctk.CTk):
         notificar_perfil_ativo(nome)
 
         self._atualizar_status_perfil()
+        self._aplicar_modo_acao()
 
     def _selecionar_evento(self, nome_evento: str):
         if self._monitor is not None:
@@ -654,6 +655,7 @@ class App(TelaTwitchMixin, ctk.CTk):
             self._slider_confianca.set(self._threshold)
             self._label_confianca.configure(text=f"{self._threshold:.0%}")
         self._atualizar_status_perfil()
+        self._aplicar_modo_acao()
 
     def _atualizar_badge_perfil(self, nome: str):
         for filho in self._frame_imagem_perfil.winfo_children():
@@ -1802,6 +1804,28 @@ class App(TelaTwitchMixin, ctk.CTk):
         )
         self._menu_monitor.pack(padx=16, pady=(0, 12))
 
+        ctk.CTkLabel(
+            card, text="Tela observada (onde o evento é procurado)",
+            font=theme.font_corpo_bold(12), text_color=theme.TEXT_PRIMARY,
+        ).pack(pady=(4, 4), padx=16, anchor="w")
+
+        self._var_tela_observada = ctk.StringVar(value="")
+        self._menu_tela_observada = ctk.CTkOptionMenu(
+            card, variable=self._var_tela_observada, values=["Nenhum monitor encontrado"],
+            fg_color=theme.BG_APP, button_color=theme.GRAY_BTN,
+            button_hover_color=theme.GRAY_BTN_HOVER, text_color=theme.TEXT_PRIMARY,
+            font=theme.font_corpo(13), width=260,
+        )
+        self._menu_tela_observada.pack(padx=16, pady=(0, 6))
+
+        ctk.CTkButton(
+            card, text="Aplicar tela observada", width=260,
+            command=self._aplicar_tela_observada,
+            fg_color=theme.GRAY_BTN, hover_color=theme.GRAY_BTN_HOVER,
+            text_color=theme.TEXT_PRIMARY, font=theme.font_corpo_bold(13),
+            corner_radius=8,
+        ).pack(padx=16, pady=(0, 12))
+
         ctk.CTkButton(
             card, text="📷  Capturar e ajustar", width=260,
             command=self._iniciar_captura_calibracao,
@@ -1896,6 +1920,8 @@ class App(TelaTwitchMixin, ctk.CTk):
             self._menu_monitor.configure(values=["Nenhum monitor encontrado"])
             self._var_monitor.set("Nenhum monitor encontrado")
 
+        self._atualizar_menu_tela_observada()
+
         r = self._regiao_atual
         if self._primeiro_uso or not calibracao.existe_calibracao_salva(self._perfil_ativo, self._evento_ativo):
             self.label_calibracao_status.configure(
@@ -1918,6 +1944,36 @@ class App(TelaTwitchMixin, ctk.CTk):
         self._recorte_canvas = None
         self._rect_id = None
         self.btn_salvar_recorte.configure(state="disabled")
+
+    def _atualizar_menu_tela_observada(self):
+        if not self._monitores_disponiveis:
+            return
+        rotulos = [m["rotulo"] for m in self._monitores_disponiveis]
+        self._menu_tela_observada.configure(values=rotulos)
+        indice_atual = calibracao.tela_observada(self._perfil_ativo, self._evento_ativo)
+        atual = next(
+            (m["rotulo"] for m in self._monitores_disponiveis if m["indice"] == indice_atual),
+            rotulos[0],
+        )
+        self._var_tela_observada.set(atual)
+
+    def _aplicar_tela_observada(self):
+        escolha = self._var_tela_observada.get()
+        info = next((m for m in self._monitores_disponiveis if m["rotulo"] == escolha), None)
+        if info is None:
+            return
+        try:
+            regiao = calibracao.definir_tela_observada(
+                self._perfil_ativo, self._evento_ativo, info["indice"],
+            )
+        except ValueError as erro:
+            self.label_calibracao_status.configure(text=str(erro), text_color=theme.RED_DANGER)
+            return
+        self._regiao_atual = regiao
+        self._atualizar_status_perfil()
+        self.label_calibracao_status.configure(
+            text=f"✓ Tela observada: {info['rotulo']}", text_color=theme.GREEN_OK,
+        )
 
     def _redesenhar_captura_calibracao(self, foco=None):
         if self._captura_atual_img is None:

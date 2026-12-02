@@ -110,6 +110,12 @@ tenta iniciar um perfil ainda não calibrado.
 
 ## Calibração
 
+Em **Tela observada**, escolha o monitor onde o evento deve ser procurado e
+clique em **Aplicar tela observada**. A região é mantida na mesma posição
+relativa dentro do monitor escolhido, então não é preciso recalibrar. Isso
+vale para qualquer evento, de qualquer perfil. A região é guardada relativa
+ao monitor, por isso continua certa se o monitor mudar de posição no Windows.
+
 A calibração da interface salva a região da tela e o template em uma única
 operação. A região recebe uma margem para permitir pequenas diferenças de
 alinhamento durante o template matching.
@@ -149,6 +155,10 @@ Configuração:
 Regras de funcionamento:
 
 - A ação é executada na thread de detecção, sem passar pelo celular.
+- Com a ação ligada no evento, a tela principal esconde o bloco do celular
+  (IP, QR Code e tokens), porque ele não é usado. O botão **Testar alarme**
+  vira **Testar mensagem** e envia a mensagem salva na janela ativa. Iniciar
+  e Parar continuam disponíveis.
 - Depois de um disparo, o evento só executa de novo quando a confiança cai
   abaixo de `limiar - 0,05`, ou seja, quando a imagem sai da tela. Uma imagem
   parada não gera envios repetidos. Não há intervalo de tempo.
