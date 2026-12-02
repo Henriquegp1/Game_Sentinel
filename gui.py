@@ -35,6 +35,7 @@ from config import (
     salvar_qr_oculto,
     recurso_path,
 )
+from gui_twitch import TelaTwitchMixin
 from monitor import MonitorPartida
 from server import (
     ServidorThread,
@@ -55,7 +56,7 @@ from version import VERSAO
 theme.aplicar_modo()
 
 
-class App(ctk.CTk):
+class App(TelaTwitchMixin, ctk.CTk):
     """
     Navegação por TELAS dentro da mesma janela, não por janelas
     empilhadas (CTkToplevel). Só uma tela fica visível por vez --
@@ -105,6 +106,7 @@ class App(ctk.CTk):
         self._threshold = perfis.carregar_threshold_evento(self._perfil_ativo, self._evento_ativo)
         self._logo_img = self._carregar_logo(recurso_path("assets/logo_game_sentinel.png"), size=(56, 56))
         self._qr_oculto = carregar_qr_oculto()
+        self._informacoes_sensiveis_ocultas = False
         self._scroll_configuracoes = None
 
         # Região efetiva usada ao iniciar o monitoramento. Começa com o
@@ -137,6 +139,7 @@ class App(ctk.CTk):
         self.tela_historico = ctk.CTkFrame(self, fg_color=theme.BG_APP)
         self.tela_calibracao = ctk.CTkFrame(self, fg_color=theme.BG_APP)
         self.tela_preview_calibracao = ctk.CTkFrame(self, fg_color=theme.BG_APP)
+        self.tela_twitch = ctk.CTkFrame(self, fg_color=theme.BG_APP)
         self.tela_principal.configure(fg_color=self._identidade_perfil["fundo"])
 
         self._construir_tela_principal(self.tela_principal)
@@ -145,6 +148,7 @@ class App(ctk.CTk):
         self._construir_tela_historico(self.tela_historico)
         self._construir_tela_calibracao(self.tela_calibracao)
         self._construir_tela_preview_calibracao(self.tela_preview_calibracao)
+        self._construir_tela_twitch(self.tela_twitch)
 
         self.bind_all("<MouseWheel>", self._rolar_tela_configuracoes)
         self.bind_all("<Button-4>", lambda event: self._rolar_tela_configuracoes(event, multiplicador=4))
@@ -165,7 +169,7 @@ class App(ctk.CTk):
     # Navegação entre telas
     # ------------------------------------------------------------------
     def _mostrar_tela(self, tela: ctk.CTkFrame, ao_entrar=None):
-        for t in (self.tela_inicial, self.tela_principal, self.tela_configuracoes, self.tela_diagnostico, self.tela_historico, self.tela_calibracao, self.tela_preview_calibracao):
+        for t in (self.tela_inicial, self.tela_principal, self.tela_configuracoes, self.tela_diagnostico, self.tela_historico, self.tela_calibracao, self.tela_preview_calibracao, self.tela_twitch):
             t.pack_forget()
         tela.pack(fill="both", expand=True)
         if tela is self.tela_principal:
@@ -322,11 +326,22 @@ class App(ctk.CTk):
         )
         self.frame_conexao.pack(pady=10, padx=20, fill="x")
 
+        frame_endereco = ctk.CTkFrame(self.frame_conexao, fg_color="transparent")
+        frame_endereco.pack(fill="x", padx=12, pady=(18, 8))
+
         self.label_ip = ctk.CTkLabel(
-            self.frame_conexao, text="Aguardando inicialização...",
+            frame_endereco, text="Aguardando inicialização...",
             font=theme.font_corpo_bold(13), text_color=theme.TEXT_PRIMARY,
         )
-        self.label_ip.pack(pady=(18, 8))
+        self.label_ip.pack(side="left", fill="x", expand=True)
+
+        self.btn_ocultar_informacoes = ctk.CTkButton(
+            frame_endereco, text="👁", command=self._alternar_informacoes_sensiveis,
+            width=34, height=28, fg_color="transparent",
+            hover_color=theme.GRAY_BTN, text_color=theme.TEXT_PRIMARY,
+            font=theme.font_corpo(16), corner_radius=6,
+        )
+        self.btn_ocultar_informacoes.pack(side="right", padx=(8, 0))
 
         # ----- Status de conexão (Servidor + Celular) -----
         # Só 2 sinais porque são os 2 únicos estados independentes do
@@ -956,8 +971,12 @@ class App(ctk.CTk):
         token = auth.token_sessao_atual()
         url_ws = f"ws://{self._ip_atual}:{PORTA_SERVIDOR}/ws?token={token}"
 
-        self.label_ip.configure(text=f"Conecte em: {self._ip_atual}:{PORTA_SERVIDOR}")
-        self.label_token.configure(text=f"Código da sessão: {token}")
+        if self._informacoes_sensiveis_ocultas:
+            self.label_ip.configure(text="Conexão local: informações ocultas")
+            self.label_token.configure(text="Código da sessão: ••••••••••••")
+        else:
+            self.label_ip.configure(text=f"Conecte em: {self._ip_atual}:{PORTA_SERVIDOR}")
+            self.label_token.configure(text=f"Código da sessão: {token}")
         self._gerar_qrcode(url_ws)
 
     def _copiar_token(self):
@@ -988,6 +1007,13 @@ class App(ctk.CTk):
         return "break"
 
     def _aplicar_estado_qr(self):
+        if self._informacoes_sensiveis_ocultas:
+            if self.frame_qr_moldura.winfo_manager():
+                self.frame_qr_moldura.pack_forget()
+            self.btn_ocultar_qr.configure(state="disabled")
+            return
+
+        self.btn_ocultar_qr.configure(state="normal")
         if self._qr_oculto:
             if self.frame_qr_moldura.winfo_manager():
                 self.frame_qr_moldura.pack_forget()
@@ -1000,6 +1026,19 @@ class App(ctk.CTk):
     def _alternar_qr(self):
         self._qr_oculto = not self._qr_oculto
         salvar_qr_oculto(self._qr_oculto)
+        self._aplicar_estado_qr()
+
+        self.update_idletasks()
+        nova_altura = self.tela_principal.winfo_reqheight()
+        self.geometry(f"400x{nova_altura}")
+
+    def _alternar_informacoes_sensiveis(self):
+        self._informacoes_sensiveis_ocultas = not self._informacoes_sensiveis_ocultas
+        self.btn_ocultar_informacoes.configure(
+            text="🙈" if self._informacoes_sensiveis_ocultas else "👁",
+            fg_color=theme.GRAY_BTN if self._informacoes_sensiveis_ocultas else "transparent",
+        )
+        self._atualizar_conexao()
         self._aplicar_estado_qr()
 
         self.update_idletasks()
@@ -1292,6 +1331,14 @@ class App(ctk.CTk):
             corner_radius=8,
         )
         self.btn_calibracao_config.pack(padx=16, pady=(0, 8))
+
+        ctk.CTkButton(
+            card_sistema, text="🎬  Ação Twitch", width=260,
+            command=lambda: self._mostrar_tela(self.tela_twitch),
+            fg_color=theme.BLUE, hover_color=theme.BLUE_HOVER,
+            text_color=theme.TEXT_PRIMARY, font=theme.font_corpo_bold(13),
+            corner_radius=8,
+        ).pack(padx=16, pady=(0, 8))
 
         ctk.CTkButton(
             card_sistema, text="🔧  Diagnóstico do sistema", width=260,
@@ -2195,6 +2242,7 @@ class App(ctk.CTk):
     def _ao_fechar(self):
         self._encerrando = True
         self.parar()
+        self._parar_twitch()
         self._parar_servidor()
         self.destroy()
 

@@ -9,6 +9,10 @@ na mesma rede local.
 O projeto não acessa a memória do jogo e não injeta código. A detecção usa
 somente captura de tela, `mss` e template matching do OpenCV.
 
+A ação **Ação Twitch** é uma exceção: ela simula clique e teclado na janela
+que estiver em primeiro plano. Não depende de jogos e é descrita na seção
+própria abaixo.
+
 ## Como funciona
 
 - **Cliente PC:** interface CustomTkinter, captura de tela, calibração,
@@ -122,6 +126,37 @@ python -m scripts.calibrar_regiao
 python -m scripts.teste_matching
 ```
 
+## Ação Twitch
+
+A ação Twitch vigia uma área da tela e, quando uma imagem marcada aparece
+(por exemplo, um baú), clica num ponto fixo, digita uma mensagem e pressiona
+Enter. Serve para qualquer aplicativo, não só para jogos, e não usa perfis.
+
+Configure em **Configurações > Ferramentas do sistema > Ação Twitch**:
+
+1. **Imagem do baú:** clique em **Marcar baú**. Mova o mouse para o canto
+   superior esquerdo da imagem, espere a contagem de 3 segundos, depois mova
+   para o canto inferior direito e espere de novo. O app captura esse recorte.
+2. **Onde clicar:** clique em **Marcar ponto de clique** e posicione o mouse
+   no campo onde a mensagem deve ser digitada.
+3. **Mensagem:** o texto padrão é `!abrir`. O Enter é sempre pressionado depois.
+4. **Ativação:** ligue **Ação automática**. Quando a imagem aparecer, o app
+   executa a sequência.
+
+Regras de funcionamento:
+
+- A área de busca é a imagem marcada com uma margem de 150 px. Se a imagem
+  aparecer longe do lugar marcado, ela não será encontrada.
+- Depois de um disparo, a ação só volta a disparar quando a imagem sai da
+  tela. Uma imagem parada não gera envios repetidos.
+- O limiar de confiança é fixo em `0.80` nesta tela.
+- O teste **Testar agora** espera 3 segundos e envia a mensagem na janela que
+  estiver ativa. Confirme antes que a janela certa está em primeiro plano.
+- Ao abrir o programa, a ação volta ligada se estava ligada ao fechá-lo.
+
+Esta funcionalidade depende de estar em Windows com DPI configurado como
+aparece na tela. Se o clique cair deslocado, verifique a escala do monitor.
+
 ## Conexão e segurança
 
 - A porta padrão do servidor é `8000`.
@@ -161,6 +196,7 @@ Ali são armazenados:
 - `config.json`: limiar de detecção e configurações;
 - `credentials.json`: credenciais protegidas;
 - `template_partida_encontrada.png`: template calibrado.
+- `twitch_acao.json` e `twitch_bau.png`: configuração e imagem da ação Twitch.
 
 Os logs do aplicativo ficam em `gamesentinel.log`, com rotação automática e até
 três arquivos de backup.
@@ -233,7 +269,8 @@ python -m pytest -q
 
 Os testes cobrem autenticação, servidor WebSocket, persistência de
 configurações, perfis de jogos, captura/template matching, callbacks e
-controle de sessões duplicadas.
+controle de sessões duplicadas, e a ação Twitch (geometria, montagem dos
+passos, configuração e rearme do disparo).
 
 ## Rotina para cada alteração
 
@@ -302,6 +339,8 @@ server.py               servidor FastAPI/WebSocket
 auth.py                 token, senha e rate limiting
 monitor.py              captura e template matching
 calibracao.py           calibração pela interface
+acao_twitch.py          ação automática: clique, texto e Enter
+gui_twitch.py           tela de configuração da ação Twitch
 config.py               configurações e dados persistentes
 eventos.py              tipos do histórico e diagnóstico
 notificacoes.py         notificações de desktop
