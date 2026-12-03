@@ -129,6 +129,8 @@ class TelaTwitchMixin:
             text_color=theme.YELLOW_ALERT, wraplength=420, justify="left",
         )
         self._acao_msg.pack(anchor="w", pady=(12, 0))
+        # Reavalia o modo depois que a janela principal estiver montada.
+        self.after(600, self._aplicar_modo_acao)
 
     def _acao_card(self, parent, titulo):
         card = ctk.CTkFrame(

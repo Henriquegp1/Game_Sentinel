@@ -600,6 +600,7 @@ class App(TelaTwitchMixin, ctk.CTk):
             )
 
         self._monitor.start()
+        self._aplicar_modo_acao()
 
         self.label_status.configure(text="● Monitorando...", text_color=theme.GREEN_OK)
         notificar_status_monitor(ativo=True, cooldown=False)
@@ -1802,7 +1803,15 @@ class App(TelaTwitchMixin, ctk.CTk):
             button_hover_color=theme.GRAY_BTN_HOVER, text_color=theme.TEXT_PRIMARY,
             font=theme.font_corpo(13), width=260,
         )
-        self._menu_monitor.pack(padx=16, pady=(0, 12))
+        self._menu_monitor.pack(padx=16, pady=(0, 6))
+
+        ctk.CTkButton(
+            card, text="Identificar telas", width=260,
+            command=self._identificar_telas,
+            fg_color=theme.GRAY_BTN, hover_color=theme.GRAY_BTN_HOVER,
+            text_color=theme.TEXT_PRIMARY, font=theme.font_corpo_bold(13),
+            corner_radius=8,
+        ).pack(padx=16, pady=(0, 12))
 
         ctk.CTkLabel(
             card, text="Tela observada (onde o evento é procurado)",
@@ -1944,6 +1953,23 @@ class App(TelaTwitchMixin, ctk.CTk):
         self._recorte_canvas = None
         self._rect_id = None
         self.btn_salvar_recorte.configure(state="disabled")
+
+    def _identificar_telas(self):
+        """Mostra o número de cada monitor em cima do próprio monitor, por
+        alguns segundos. Assim você escolhe pelo número que vê na tela."""
+        for info in calibracao.listar_monitores():
+            mon = info["monitor"]
+            janela = tk.Toplevel(self)
+            janela.overrideredirect(True)
+            janela.attributes("-topmost", True)
+            janela.configure(bg=theme.BG_APP)
+            janela.geometry(f"{mon['width']}x{mon['height']}{mon['left']:+d}{mon['top']:+d}")
+            tk.Label(
+                janela, text=str(info["indice"]),
+                font=("Segoe UI", 260, "bold"),
+                fg=theme.ORANGE, bg=theme.BG_APP,
+            ).pack(expand=True, fill="both")
+            janela.after(4000, janela.destroy)
 
     def _atualizar_menu_tela_observada(self):
         if not self._monitores_disponiveis:

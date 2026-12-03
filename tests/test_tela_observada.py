@@ -20,6 +20,7 @@ def ambiente(tmp_path, monkeypatch):
         {"indice": 2, "rotulo": "2", "monitor": ESQUERDA},
     ]}
     monkeypatch.setattr(calibracao, "listar_monitores", lambda: estado["monitores"])
+    monkeypatch.setitem(calibracao._CACHE_MONITORES, "lista", None)
     return estado
 
 
@@ -82,3 +83,20 @@ def test_tela_inexistente_falha_com_mensagem(ambiente):
 def test_sem_calibracao_nao_define_tela(ambiente):
     with pytest.raises(ValueError, match="Calibre"):
         calibracao.definir_tela_observada("Twitch", "Principal", 1)
+
+
+def test_rotulo_mostra_principal_e_posicao():
+    assert calibracao._rotulo_monitor(1, {"left": 0, "top": 0, "width": 1920, "height": 1080}) \
+        == "Monitor 1 · 1920x1080 · principal"
+    assert calibracao._rotulo_monitor(2, {"left": -1920, "top": 0, "width": 1920, "height": 1080}) \
+        == "Monitor 2 · 1920x1080 · à esquerda da principal"
+    assert calibracao._rotulo_monitor(3, {"left": 1920, "top": 0, "width": 1920, "height": 1080}) \
+        == "Monitor 3 · 1920x1080 · à direita da principal"
+
+
+def test_rotulos_sao_unicos_mesmo_com_mesma_resolucao():
+    rotulos = {
+        calibracao._rotulo_monitor(i, {"left": x, "top": 0, "width": 1920, "height": 1080})
+        for i, x in ((1, 0), (2, -1920))
+    }
+    assert len(rotulos) == 2

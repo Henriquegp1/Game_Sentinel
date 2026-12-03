@@ -14,6 +14,7 @@
 import json
 import os
 
+import time
 import mss
 from PIL import Image
 
@@ -39,6 +40,26 @@ TEMPLATE_PATH = ARQUIVO_TEMPLATE
 _MARGEM_BUSCA_PX = 20
 
 
+def _rotulo_monitor(indice: int, mon: dict) -> str:
+    """Rótulo com o número usado pelo mss e a posição da tela.
+
+    O número é o do mss, que nem sempre coincide com o número mostrado no
+    Windows. Por isso a posição também aparece: principal, à esquerda, etc.
+    """
+    partes = [f"Monitor {indice}", f"{mon['width']}x{mon['height']}"]
+    if mon["left"] == 0 and mon["top"] == 0:
+        partes.append("principal")
+    elif mon["left"] < 0:
+        partes.append("à esquerda da principal")
+    elif mon["left"] > 0:
+        partes.append("à direita da principal")
+    elif mon["top"] < 0:
+        partes.append("acima da principal")
+    else:
+        partes.append("abaixo da principal")
+    return " · ".join(partes)
+
+
 def listar_monitores() -> list[dict]:
     """
     Retorna uma lista de monitores capturáveis, cada um como:
@@ -53,7 +74,7 @@ def listar_monitores() -> list[dict]:
         for i, mon in enumerate(sct.monitors):
             if i == 0:
                 continue
-            rotulo = f"Monitor {i}  ({mon['width']}x{mon['height']})"
+            rotulo = _rotulo_monitor(i, mon)
             monitores.append({"indice": i, "rotulo": rotulo, "monitor": mon})
     return monitores
 
@@ -137,8 +158,25 @@ def _regiao_no_monitor(regiao_relativa: dict, monitor: dict) -> dict:
     }
 
 
+_CACHE_MONITORES = {"quando": 0.0, "lista": None}
+_VALIDADE_CACHE_S = 5.0
+
+
+def _monitores_recentes() -> list[dict]:
+    """Lista de monitores com cache curto.
+
+    Consultas repetidas (troca de perfil, atualização de status) não devem
+    criar uma instância nova do mss a cada vez.
+    """
+    agora = time.monotonic()
+    if _CACHE_MONITORES["lista"] is None or agora - _CACHE_MONITORES["quando"] > _VALIDADE_CACHE_S:
+        _CACHE_MONITORES["lista"] = listar_monitores()
+        _CACHE_MONITORES["quando"] = agora
+    return _CACHE_MONITORES["lista"]
+
+
 def _monitor_por_indice(indice: int) -> dict | None:
-    for m in listar_monitores():
+    for m in _monitores_recentes():
         if m["indice"] == indice:
             return m["monitor"]
     return None
