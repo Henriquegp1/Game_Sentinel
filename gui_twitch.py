@@ -9,7 +9,7 @@
 
 import threading
 import tkinter as tk
-from tkinter import simpledialog
+from tkinter import messagebox, simpledialog
 
 import customtkinter as ctk
 
@@ -148,7 +148,7 @@ class TelaTwitchMixin:
         card5 = self._acao_card(conteudo, "6. Quando detectar")
         self._acao_var_tipo = ctk.StringVar(value="Uma vez")
         ctk.CTkOptionMenu(
-            card5, variable=self._acao_var_tipo, values=["Uma vez", "Periódica"], width=260,
+            card5, variable=self._acao_var_tipo, values=["Uma vez", "Loop"], width=260,
             command=lambda _: self._acao_atualizar_descricao_tipo(),
             fg_color=theme.BG_APP, button_color=theme.GRAY_BTN,
             button_hover_color=theme.GRAY_BTN_HOVER, text_color=theme.TEXT_PRIMARY,
@@ -161,16 +161,33 @@ class TelaTwitchMixin:
         self._acao_lbl_tipo.pack(padx=16, anchor="w", pady=(0, 10))
 
         self._acao_frame_periodica = ctk.CTkFrame(card5, fg_color="transparent")
-        self._acao_var_duracao = ctk.StringVar(value=str(DURACAO_PADRAO))
-        self._acao_var_intervalo = ctk.StringVar(value=str(INTERVALO_PADRAO))
+        self._acao_var_repeticoes = ctk.StringVar(value="1")
+        self._acao_var_intervalo_loop = ctk.StringVar(value="1")
+        self._acao_var_unidade_loop = ctk.StringVar(value="minutos")
         self._acao_bloco_campo(
-            self._acao_frame_periodica, "Duração (segundos)", self._acao_var_duracao,
-            "Por quanto tempo as mensagens continuam depois do clique. Ex.: 90 = 1 minuto e 30 segundos.",
+            self._acao_frame_periodica, "Repetir quantas vezes", self._acao_var_repeticoes,
+            "Quantas vezes repetir depois da primeira execução. 1 = faz duas vezes no total. "
+            "0 = repete sem parar, até você desligar o evento.",
         )
-        self._acao_bloco_campo(
-            self._acao_frame_periodica, "Intervalo (segundos)", self._acao_var_intervalo,
-            "De quantos em quantos segundos a mensagem é enviada. Ex.: 30 = uma mensagem a cada 30 segundos.",
-        )
+        ctk.CTkLabel(
+            self._acao_frame_periodica, text="Intervalo entre repetições",
+            font=theme.font_corpo_bold(12), text_color=theme.TEXT_PRIMARY,
+        ).pack(padx=16, anchor="w", pady=(6, 2))
+        linha_intervalo = ctk.CTkFrame(self._acao_frame_periodica, fg_color="transparent")
+        linha_intervalo.pack(padx=16, anchor="w")
+        ctk.CTkEntry(linha_intervalo, textvariable=self._acao_var_intervalo_loop, width=120).pack(side="left")
+        ctk.CTkOptionMenu(
+            linha_intervalo, variable=self._acao_var_unidade_loop, values=["minutos", "segundos"],
+            width=120, fg_color=theme.BG_APP, button_color=theme.GRAY_BTN,
+            button_hover_color=theme.GRAY_BTN_HOVER, text_color=theme.TEXT_PRIMARY,
+            font=theme.font_corpo(13),
+        ).pack(side="left", padx=(8, 0))
+        ctk.CTkLabel(
+            self._acao_frame_periodica,
+            text="Tempo entre o fim de uma execução e o início da próxima. "
+                 "Ex.: 40 minutos = repete a ação a cada 40 minutos.",
+            font=theme.font_corpo(11), text_color=theme.TEXT_MUTED, wraplength=360, justify="left",
+        ).pack(padx=16, anchor="w", pady=(2, 4))
 
         ctk.CTkLabel(
             card5, text="Variação", font=theme.font_corpo_bold(12), text_color=theme.TEXT_PRIMARY,
@@ -207,12 +224,16 @@ class TelaTwitchMixin:
         ).pack(padx=16, anchor="w", pady=(0, 6))
         self._acao_var_espera_clique = ctk.StringVar(value="0")
         self._acao_var_espera_mensagem = ctk.StringVar(value="0")
+        self._acao_frame_espera_clique = ctk.CTkFrame(card6, fg_color="transparent")
+        self._acao_frame_espera_clique.pack(fill="x")
         self._acao_bloco_campo(
-            card6, "Espera antes do clique (segundos)", self._acao_var_espera_clique,
+            self._acao_frame_espera_clique, "Espera antes do clique (segundos)", self._acao_var_espera_clique,
             "Tempo entre a aparição da imagem e o primeiro clique. Ex.: 5 = clica 5 s depois. 0 = clica logo.",
         )
+        self._acao_frame_espera_msg = ctk.CTkFrame(card6, fg_color="transparent")
+        self._acao_frame_espera_msg.pack(fill="x")
         self._acao_bloco_campo(
-            card6, "Espera antes da mensagem (segundos)", self._acao_var_espera_mensagem,
+            self._acao_frame_espera_msg, "Espera antes da mensagem (segundos)", self._acao_var_espera_mensagem,
             "Tempo entre os cliques e o envio da primeira mensagem. Ex.: 6 = envia 6 s depois. 0 = envia logo.",
         )
         ctk.CTkButton(
@@ -304,6 +325,11 @@ class TelaTwitchMixin:
             "atraso_clique_s": int(bruta.get("atraso_clique_s", 0)),
             "atraso_mensagem_s": int(bruta.get("atraso_mensagem_s", 0)),
         })
+        acao.update({
+            "intervalo_loop": int(bruta.get("intervalo_loop", 1)),
+            "unidade_loop": bruta.get("unidade_loop", "minutos"),
+            "repeticoes": int(bruta.get("repeticoes", 1)),
+        })
         return acao
 
     def _acao_carregar(self) -> dict:
@@ -347,9 +373,17 @@ class TelaTwitchMixin:
         self._acao_var_usar_cliques.set(acao["usar_cliques"])
         self._acao_var_usar_msg.set(acao["usar_mensagem"])
         self._acao_var_texto.set(acao["texto"])
-        self._acao_var_tipo.set("Periódica" if acao["tipo"] == "periodica" else "Uma vez")
-        self._acao_var_duracao.set(str(acao["duracao_s"]))
-        self._acao_var_intervalo.set(str(acao["intervalo_s"]))
+        if acao["tipo"] == "periodica":
+            # Periódica antiga aparece como Loop, com o mesmo intervalo em segundos.
+            self._acao_var_tipo.set("Loop")
+            self._acao_var_intervalo_loop.set(str(acao["intervalo_s"]))
+            self._acao_var_unidade_loop.set("segundos")
+            self._acao_var_repeticoes.set(str(max(0, at.envios_periodicos(acao["duracao_s"], acao["intervalo_s"]) - 1)))
+        else:
+            self._acao_var_tipo.set("Loop" if acao["tipo"] == "loop" else "Uma vez")
+            self._acao_var_intervalo_loop.set(str(acao["intervalo_loop"]))
+            self._acao_var_unidade_loop.set(acao["unidade_loop"])
+            self._acao_var_repeticoes.set(str(acao["repeticoes"]))
         self._acao_var_a_cada.set(str(acao["a_cada_n"]))
         self._acao_var_intervalo_min.set(str(acao["intervalo_minimo_s"]))
         self._acao_var_espera_clique.set(str(acao["atraso_clique_s"]))
@@ -360,8 +394,13 @@ class TelaTwitchMixin:
         self._acao_msg.configure(text="")
 
     def _acao_atualizar_entrada_msg(self):
-        estado = "normal" if self._acao_var_usar_msg.get() else "disabled"
-        self._acao_entrada_msg.configure(state=estado)
+        ligada = bool(self._acao_var_usar_msg.get())
+        self._acao_entrada_msg.configure(state="normal" if ligada else "disabled")
+        # Sem mensagem, a espera antes da mensagem não tem o que esperar.
+        if ligada:
+            self._acao_frame_espera_msg.pack(fill="x", after=self._acao_frame_espera_clique)
+        else:
+            self._acao_frame_espera_msg.pack_forget()
 
     def _acao_reconstruir_eventos(self):
         for widget in self._acao_lista.winfo_children():
@@ -380,11 +419,29 @@ class TelaTwitchMixin:
                 command=lambda n=nome, v=var: self._acao_marcar_ativo(n, v),
             ).pack(side="left", padx=(8, 0), pady=4)
             ctk.CTkButton(
-                linha, text="Editar", width=80,
+                linha, text="Editar", width=70,
                 command=lambda n=nome: self._acao_editar_evento(n),
                 fg_color=theme.GRAY_BTN, hover_color=theme.GRAY_BTN_HOVER,
                 text_color=theme.TEXT_PRIMARY, corner_radius=8,
             ).pack(side="right", padx=(0, 8), pady=4)
+            principal = nome == perfis.NOME_EVENTO_PADRAO
+            ctk.CTkButton(
+                linha, text="Excluir", width=70,
+                command=lambda n=nome: self._acao_excluir_evento(n),
+                state="disabled" if principal else "normal",
+                fg_color=theme.RED_DANGER, hover_color=theme.RED_DANGER,
+                text_color=theme.TEXT_PRIMARY, corner_radius=8,
+            ).pack(side="right", padx=4, pady=4)
+            ctk.CTkButton(
+                linha, text="↓", width=30, command=lambda n=nome: self._acao_mover_evento(n, 1),
+                fg_color=theme.GRAY_BTN, hover_color=theme.GRAY_BTN_HOVER,
+                text_color=theme.TEXT_PRIMARY, corner_radius=8,
+            ).pack(side="right", padx=2, pady=4)
+            ctk.CTkButton(
+                linha, text="↑", width=30, command=lambda n=nome: self._acao_mover_evento(n, -1),
+                fg_color=theme.GRAY_BTN, hover_color=theme.GRAY_BTN_HOVER,
+                text_color=theme.TEXT_PRIMARY, corner_radius=8,
+            ).pack(side="right", padx=2, pady=4)
 
     def _acao_reconstruir_cliques(self):
         for widget in self._acao_lista_cliques.winfo_children():
@@ -445,14 +502,14 @@ class TelaTwitchMixin:
         self._acao_btn_add_clique.configure(state="normal" if acao["usar_cliques"] else "disabled")
 
     def _acao_atualizar_descricao_tipo(self):
-        periodica = self._acao_var_tipo.get() == "Periódica"
-        if periodica:
-            texto = ("Periódica: quando a imagem aparece, faz os cliques uma vez e depois envia "
-                     "a mensagem repetidamente, a cada intervalo, até a duração terminar.")
+        loop = self._acao_var_tipo.get() == "Loop"
+        if loop:
+            texto = ("Loop: quando a imagem aparece, faz a ação (cliques e mensagem). "
+                     "Depois repete a ação no intervalo escolhido, pelo número de vezes "
+                     "indicado. Com 0 repetições, repete sem parar.")
             self._acao_frame_periodica.pack(anchor="w", after=self._acao_lbl_tipo)
         else:
-            texto = ("Uma vez: quando a imagem aparece, faz os cliques e envia a mensagem "
-                     "uma única vez.")
+            texto = ("Uma vez: quando a imagem aparece, faz a ação uma única vez.")
             self._acao_frame_periodica.pack_forget()
         self._acao_lbl_tipo.configure(text=texto)
 
@@ -474,6 +531,34 @@ class TelaTwitchMixin:
             return
         self._acao_editar_evento(criado)
         self._acao_mostrar_msg("Evento criado. Calibre a imagem dele e marque \"ativo\".", theme.GREEN_OK)
+
+    def _acao_mover_evento(self, nome: str, direcao: int):
+        perfis.mover_evento_perfil(self._perfil_ativo, nome, direcao)
+        self._acao_reconstruir_eventos()
+        self._acao_mostrar_msg(
+            "Ordem dos eventos atualizada. O primeiro da lista é a referência dos cliques herdados.",
+            theme.GREEN_OK,
+        )
+
+    def _acao_excluir_evento(self, nome: str):
+        if not messagebox.askyesno(
+            "Excluir evento",
+            f"Excluir o evento \"{nome}\"? A imagem calibrada e a ação dele serão apagadas.",
+            parent=self,
+        ):
+            return
+        try:
+            perfis.excluir_evento_perfil(self._perfil_ativo, nome)
+        except ValueError as erro:
+            self._acao_mostrar_msg(str(erro), theme.RED_DANGER)
+            return
+        if nome == self._evento_ativo:
+            restantes = [ev["nome"] for ev in perfis.listar_eventos_perfil(self._perfil_ativo)]
+            self._selecionar_evento(restantes[0] if restantes else perfis.NOME_EVENTO_PADRAO)
+            self._acao_preparar()
+        else:
+            self._acao_reconstruir_eventos()
+        self._acao_mostrar_msg(f"Evento \"{nome}\" excluído.", theme.GREEN_OK)
 
     def _acao_renomear(self):
         novo = self._acao_var_nome.get()
@@ -602,14 +687,14 @@ class TelaTwitchMixin:
         self._acao_aviso_reinicio()
 
     def _acao_salvar_modo(self):
-        periodica = self._acao_var_tipo.get() == "Periódica"
+        loop = self._acao_var_tipo.get() == "Loop"
         acao = self._acao_carregar()
         try:
             a_cada = int(self._acao_var_a_cada.get())
             intervalo_min = int(self._acao_var_intervalo_min.get())
-            if periodica:
-                duracao = int(self._acao_var_duracao.get())
-                intervalo = int(self._acao_var_intervalo.get())
+            if loop:
+                repeticoes = int(self._acao_var_repeticoes.get())
+                intervalo_loop = int(self._acao_var_intervalo_loop.get())
         except ValueError:
             self._acao_mostrar_msg("Use apenas números inteiros nos campos de tempo e variação.", theme.RED_DANGER)
             return
@@ -619,25 +704,24 @@ class TelaTwitchMixin:
         if intervalo_min < 0:
             self._acao_mostrar_msg("O intervalo mínimo não pode ser negativo.", theme.RED_DANGER)
             return
-        if periodica:
-            if not acao["usar_mensagem"]:
-                self._acao_mostrar_msg("O modo Periódica precisa de mensagem: ligue \"Enviar mensagem\".", theme.RED_DANGER)
+        if loop:
+            if repeticoes < 0:
+                self._acao_mostrar_msg("O número de repetições não pode ser negativo (use 0 para sem parar).", theme.RED_DANGER)
                 return
-            if intervalo < 1:
-                self._acao_mostrar_msg("O intervalo deve ser de pelo menos 1 segundo.", theme.RED_DANGER)
+            if intervalo_loop < 1:
+                self._acao_mostrar_msg("O intervalo deve ser de pelo menos 1.", theme.RED_DANGER)
                 return
-            if duracao < 0:
-                self._acao_mostrar_msg("A duração não pode ser negativa.", theme.RED_DANGER)
-                return
-            acao["duracao_s"] = duracao
-            acao["intervalo_s"] = intervalo
-        acao["tipo"] = "periodica" if periodica else "unica"
+            acao["repeticoes"] = repeticoes
+            acao["intervalo_loop"] = intervalo_loop
+            acao["unidade_loop"] = self._acao_var_unidade_loop.get()
+        acao["tipo"] = "loop" if loop else "unica"
         acao["a_cada_n"] = a_cada
         acao["intervalo_minimo_s"] = intervalo_min
         self._acao_salvar(acao)
-        if periodica:
-            envios = at.envios_periodicos(acao["duracao_s"], acao["intervalo_s"])
-            self._acao_mostrar_msg(f"Periódica salva: {envios} envios em {acao['duracao_s']} s.", theme.GREEN_OK)
+        if loop:
+            unidade = acao["unidade_loop"]
+            vezes = "sem parar" if repeticoes == 0 else f"{repeticoes} vez(es) além da primeira"
+            self._acao_mostrar_msg(f"Loop salvo: a cada {intervalo_loop} {unidade}, {vezes}.", theme.GREEN_OK)
         else:
             self._acao_mostrar_msg("Modo \"Uma vez\" salvo.", theme.GREEN_OK)
         self._acao_aviso_reinicio()

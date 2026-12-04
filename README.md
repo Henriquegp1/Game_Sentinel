@@ -159,16 +159,18 @@ Eventos e modos:
   própria imagem, e todos rodam ao mesmo tempo.
 - **Uma vez:** o evento clica no ponto e envia a mensagem quando a imagem
   aparece.
-- **Periódica:** o evento clica no ponto e depois envia a mensagem a cada
-  intervalo, até acabar a duração. Com duração 90 e intervalo 30, os envios
-  acontecem em 0, 30, 60 e 90 segundos. Durante a execução, novas detecções
-  daquele evento são ignoradas.
+- **Loop:** quando a imagem aparece, faz a ação (cliques e mensagem). Depois
+  repete a ação no intervalo escolhido, em **minutos** ou **segundos**.
+  **Repetir quantas vezes** conta as repetições depois da primeira execução:
+  1 = faz duas vezes no total, 0 = repete sem parar até você desligar o evento.
+  Ex.: intervalo 40 minutos e repetir 0 = a ação se repete a cada 40 minutos.
+  Uma periódica antiga aparece como Loop, com o mesmo intervalo em segundos.
 - **Cliques:** cada evento tem uma lista de cliques, feitos na ordem. Use
   **+ Adicionar clique** para marcar um ponto com contagem de 3 segundos. Em cada
   linha, **↑** e **↓** mudam a ordem, **Recapturar** troca a posição e **Remover**
   apaga o clique. A caixa **Executar cliques** liga e desliga a lista inteira.
 - **Mensagem:** a caixa **Enviar mensagem** liga e desliga a mensagem. Com ela
-  desligada, o evento só faz os cliques. O modo Periódica precisa de mensagem.
+  desligada, o evento só faz os cliques. O modo Loop também funciona só com cliques.
 - **Herança:** um evento sem cliques próprios usa a lista do primeiro evento,
   e mostra isso na tela. Imagem e mensagem nunca são herdadas. A mensagem padrão
   é `!abrir` no primeiro evento e `!atacar` nos demais.
@@ -189,6 +191,12 @@ Eventos e modos:
   roda outra vez, e parar a captura cancela a espera.
 - Crie outros eventos em **+ Novo evento**. Cada um precisa de imagem
   calibrada antes de ser marcado como ativo.
+- **Ordem e exclusão:** use **↑** e **↓** ao lado de cada evento para mudar a
+  ordem. O primeiro da lista é a referência dos cliques herdados. **Excluir**
+  apaga o evento, a imagem calibrada e a ação dele. O Principal não pode ser
+  excluído.
+- **Mensagem desligada:** o campo de espera antes da mensagem some, porque não
+  há mensagem para esperar.
 
 Regras de funcionamento:
 

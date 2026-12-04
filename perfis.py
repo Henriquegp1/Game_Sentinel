@@ -260,15 +260,35 @@ def excluir_evento_perfil(nome_perfil: str, nome_evento: str) -> str:
         raise ValueError("Evento não encontrado.")
     if nome_evento == NOME_EVENTO_PADRAO:
         raise ValueError("O evento Principal não pode ser removido.")
-    if len(config["eventos"]) <= 2:
-        raise ValueError("É preciso manter pelo menos um evento extra além do principal.")
 
     del config["eventos"][nome_evento]
     if config.get("evento_ativo") == nome_evento:
-        restante = [nome for nome in config["eventos"] if nome != nome_evento]
+        restante = [nome for nome in config["eventos"]]
         config["evento_ativo"] = restante[0] if restante else NOME_EVENTO_PADRAO
+    caminho_template = caminhos_evento_perfil(nome_perfil, nome_evento)["template"]
+    if os.path.exists(caminho_template):
+        os.remove(caminho_template)
     _salvar_config_perfil(nome_perfil, config)
     return nome_evento
+
+
+def mover_evento_perfil(nome_perfil: str, nome_evento: str, direcao: int) -> list[str]:
+    """Sobe (-1) ou desce (+1) um evento na lista. Retorna a nova ordem.
+
+    O primeiro evento da lista é a referência de herança dos cliques.
+    """
+    nome_evento = _nome_seguro(nome_evento)
+    config = _padronizar_eventos_config(_carregar_config_perfil(nome_perfil))
+    nomes = list(config["eventos"].keys())
+    if nome_evento not in nomes:
+        raise ValueError("Evento não encontrado.")
+    i = nomes.index(nome_evento)
+    destino = i + (1 if direcao > 0 else -1)
+    if 0 <= destino < len(nomes):
+        nomes[i], nomes[destino] = nomes[destino], nomes[i]
+        config["eventos"] = {nome: config["eventos"][nome] for nome in nomes}
+        _salvar_config_perfil(nome_perfil, config)
+    return nomes
 
 
 def identidade_perfil(nome: str) -> dict:

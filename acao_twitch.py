@@ -43,7 +43,17 @@ def normalizar_acao(acao):
     n.setdefault("usar_cliques", True)
     n.setdefault("usar_mensagem", True)
     n.setdefault("texto", "")
+    n.setdefault("intervalo_loop", 1)
+    n.setdefault("unidade_loop", "minutos")
+    n.setdefault("repeticoes", 1)
     return n
+
+
+def intervalo_loop_segundos(acao) -> int:
+    """Intervalo do loop em segundos, a partir do valor e da unidade escolhidos."""
+    n = normalizar_acao(acao)
+    valor = max(1, int(n["intervalo_loop"]))
+    return valor * 60 if n["unidade_loop"] == "minutos" else valor
 
 
 def acao_ativa(acao) -> bool:
@@ -57,7 +67,7 @@ def acao_ativa(acao) -> bool:
     tem_cliques = bool(n["usar_cliques"] and n["cliques"])
     tem_mensagem = bool(n["usar_mensagem"] and (n["texto"] or "").strip())
     if tipo_da_acao(n) == "periodica" and not tem_mensagem:
-        return False
+        return False  # periódica se repete na mensagem; loop pode repetir só cliques
     return tem_cliques or tem_mensagem
 
 
@@ -131,6 +141,8 @@ class ControleAcao:
         self._intervalo = int(n.get("intervalo_s", 30))
         self._espera_clique = max(0.0, float(n.get("atraso_clique_s", 0)))
         self._espera_mensagem = max(0.0, float(n.get("atraso_mensagem_s", 0)))
+        self._intervalo_loop = float(intervalo_loop_segundos(n))
+        self._repeticoes = max(0, int(n.get("repeticoes", 1)))
         # Valida já na criação, para o erro aparecer antes de iniciar.
         if not self._cliques and self._texto is None:
             raise ValueError("A ação não tem cliques nem mensagem")
@@ -187,23 +199,49 @@ class ControleAcao:
         if self._worker is not None:
             self._worker.join(timeout)
 
+    def _executar_uma_vez(self, primeira: bool = True) -> bool:
+        """Uma execução: cliques e mensagem. As esperas valem só na primeira.
+
+        Retorna False se foi cancelada durante a espera.
+        """
+        espera = self._espera_mensagem if primeira else 0.0
+        if self._texto is None or not espera:
+            passos = passos_cliques(self._cliques) if self._cliques else []
+            if self._texto is not None:
+                passos += passos_mensagem(self._texto)
+            self._executor(passos)
+            return True
+        self._executor(passos_cliques(self._cliques))
+        if self._parar.wait(espera):
+            return False
+        self._executor(passos_mensagem(self._texto))
+        return True
+
+    def _executar_loop(self) -> bool:
+        """Executa a ação e repete a cada intervalo.
+
+        repeticoes = repetições além da primeira. 0 = sem limite, até parar.
+        """
+        total = None if self._repeticoes == 0 else 1 + self._repeticoes
+        i = 0
+        while total is None or i < total:
+            if i > 0 and self._parar.wait(self._intervalo_loop):
+                return False
+            self._executar_uma_vez(primeira=(i == 0))
+            i += 1
+        return True
+
     def _sequencia(self):
         sucesso = False
         try:
             if self._espera_clique and self._parar.wait(self._espera_clique):
                 return  # cancelado durante a espera
-            if self._tipo == "unica" or self._texto is None:
-                if self._texto is None or not self._espera_mensagem:
-                    # Sem espera entre cliques e mensagem, tudo vai numa chamada só.
-                    passos = passos_cliques(self._cliques) if self._cliques else []
-                    if self._texto is not None:
-                        passos += passos_mensagem(self._texto)
-                    self._executor(passos)
-                else:
-                    self._executor(passos_cliques(self._cliques))
-                    if self._parar.wait(self._espera_mensagem):
-                        return
-                    self._executor(passos_mensagem(self._texto))
+            if self._tipo == "loop":
+                if not self._executar_loop():
+                    return
+            elif self._tipo == "unica" or self._texto is None:
+                if not self._executar_uma_vez(primeira=True):
+                    return
             else:
                 self._executor(passos_cliques(self._cliques))
                 if self._espera_mensagem and self._parar.wait(self._espera_mensagem):

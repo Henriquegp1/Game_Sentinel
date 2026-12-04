@@ -408,3 +408,57 @@ def test_renomear_para_vazio_falha(perfis_isolados):
     perfis.salvar_acao_evento("Twitch", "Principal", {"ativa": True, "cliques": [[1, 1]], "texto": "a"})
     with pytest.raises(ValueError, match="vazio"):
         perfis.renomear_evento_perfil("Twitch", "Principal", "   ")
+
+
+# ----------------------------------------------------------------------
+# Loop: repetir a ação em minutos ou segundos
+# ----------------------------------------------------------------------
+
+def test_intervalo_loop_em_minutos_e_segundos():
+    assert at.intervalo_loop_segundos({"intervalo_loop": 2, "unidade_loop": "minutos"}) == 120
+    assert at.intervalo_loop_segundos({"intervalo_loop": 30, "unidade_loop": "segundos"}) == 30
+
+
+def test_loop_com_repeticoes_executa_uma_vez_mais_as_repeticoes():
+    chamadas = []
+    controle = at.ControleAcao(
+        {**ACAO_VALIDA, "tipo": "loop", "repeticoes": 2, "intervalo_loop": 1,
+         "unidade_loop": "segundos"},
+        threshold=0.8, executor=lambda passos: chamadas.append(passos),
+    )
+    controle._intervalo_loop = 0.01  # acelera o teste
+    _disparar(controle)
+    # 1 execução inicial + 2 repetições = 3 vezes (cada uma tem clique e mensagem)
+    cliques = [c for c in chamadas if c and c[0][0] == "clicar"]
+    assert len(cliques) == 3
+
+
+def test_loop_sem_limite_roda_ate_parar():
+    chamadas = []
+    controle = at.ControleAcao(
+        {**ACAO_VALIDA, "tipo": "loop", "repeticoes": 0, "intervalo_loop": 1,
+         "unidade_loop": "segundos"},
+        threshold=0.8, executor=lambda passos: chamadas.append(passos),
+    )
+    controle._intervalo_loop = 0.01
+    controle.ao_detectar()
+    time.sleep(0.2)
+    assert controle.ocupado is True  # continua rodando
+    controle.parar()
+    controle.aguardar(2)
+    assert controle.ocupado is False
+    assert len([c for c in chamadas if c and c[0][0] == "clicar"]) >= 3
+
+
+def test_loop_so_com_cliques_e_valido_sem_mensagem():
+    chamadas = []
+    controle = at.ControleAcao(
+        {"ativa": True, "tipo": "loop", "cliques": [[1, 1]], "usar_cliques": True,
+         "usar_mensagem": False, "texto": "", "repeticoes": 1,
+         "intervalo_loop": 1, "unidade_loop": "segundos"},
+        threshold=0.8, executor=lambda passos: chamadas.append(passos),
+    )
+    controle._intervalo_loop = 0.01
+    _disparar(controle)
+    assert all(p[0] != "digitar" for c in chamadas for p in c)
+    assert len(chamadas) == 2
