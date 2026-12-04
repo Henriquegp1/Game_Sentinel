@@ -138,3 +138,127 @@ def test_remover_acao_volta_a_notificar(perfis_isolados):
 def test_perfil_twitch_faz_parte_dos_principais():
     assert perfis.NOME_PERFIL_TWITCH in perfis.PERFIS_PRINCIPAIS
     assert perfis.identidade_perfil("Twitch")["cor"] == "#9146FF"
+
+
+# ----------------------------------------------------------------------
+# Modo periódico
+# ----------------------------------------------------------------------
+
+def test_envios_periodicos_inclui_inicio_e_fim():
+    assert at.envios_periodicos(90, 30) == 4   # 0, 30, 60, 90
+    assert at.envios_periodicos(120, 40) == 4  # 0, 40, 80, 120
+    assert at.envios_periodicos(0, 30) == 1    # só o do início
+
+
+def test_acao_unica_executa_sequencia_completa_uma_vez():
+    chamadas = []
+    controle = at.ControleAcao(
+        {**ACAO_VALIDA, "tipo": "unica"}, threshold=0.8,
+        executor=lambda passos: chamadas.append(passos),
+    )
+    assert controle.ao_detectar() is True
+    assert len(chamadas) == 1 and chamadas[0][0] == ("clicar", 300, 900)
+
+
+def test_periodica_clica_e_envia_mensagem_repetida_e_cancelavel():
+    chamadas = []
+    controle = at.ControleAcao(
+        {**ACAO_VALIDA, "tipo": "periodica", "duracao_s": 60, "intervalo_s": 1},
+        threshold=0.8,
+        executor=lambda passos: chamadas.append(passos),
+    )
+    assert controle.ao_detectar() is True
+    # Enquanto roda, uma nova detecção é ignorada
+    assert controle.ocupado is True
+    assert controle.ao_detectar() is False
+    controle.parar()
+    controle._worker.join(timeout=2)
+    assert controle.ocupado is False
+    # 1º passo: o clique. Depois só mensagens, e no máximo a 1ª delas
+    # acontece antes do cancelamento.
+    assert chamadas[0][0] == ("clicar", 300, 900)
+    mensagens = [c for c in chamadas[1:] if c[0] == ("digitar", "!abrir")]
+    assert len(mensagens) == 1
+
+
+def test_periodica_rearma_so_quando_imagem_sai():
+    controle = at.ControleAcao(
+        {**ACAO_VALIDA, "tipo": "periodica", "duracao_s": 0, "intervalo_s": 1},
+        threshold=0.8, executor=lambda passos: None,
+    )
+    controle.ao_detectar()
+    controle._worker.join(timeout=2)
+    assert controle.ao_detectar() is False  # ainda visível
+    controle.ao_medir(0.10)
+    assert controle.ao_detectar() is True
+
+
+def test_clique_herdado_do_primeiro_evento(perfis_isolados):
+    perfis.salvar_acao_evento("Twitch", "Principal", {"ativa": True, "clique": [10, 20], "texto": "!abrir"})
+    perfis.salvar_acao_evento("Twitch", "Ataque", {"ativa": True, "clique": None, "texto": "!atacar"})
+    efetiva = perfis.carregar_acao_efetiva("Twitch", "Ataque")
+    assert efetiva["clique"] == [10, 20]
+    assert efetiva["texto"] == "!atacar"  # mensagem não é herdada
+
+
+def test_clique_proprio_nao_e_substituido(perfis_isolados):
+    perfis.salvar_acao_evento("Twitch", "Principal", {"ativa": True, "clique": [10, 20], "texto": "!abrir"})
+    perfis.salvar_acao_evento("Twitch", "Ataque", {"ativa": True, "clique": [1, 2], "texto": "!atacar"})
+    assert perfis.carregar_acao_efetiva("Twitch", "Ataque")["clique"] == [1, 2]
+
+
+# ----------------------------------------------------------------------
+# Variação: a cada N aparições e intervalo mínimo
+# ----------------------------------------------------------------------
+
+def _contar_execucoes(acao_extra, aparicoes):
+    chamadas = []
+    controle = at.ControleAcao(
+        {**ACAO_VALIDA, "tipo": "unica", **acao_extra}, threshold=0.8,
+        executor=lambda passos: chamadas.append(passos),
+    )
+    executou = []
+    for _ in range(aparicoes):
+        executou.append(controle.ao_detectar())
+        controle.ao_medir(0.10)  # sai da tela, pronto para a próxima aparição
+    return executou, len(chamadas)
+
+
+def test_a_cada_1_executa_em_toda_aparicao():
+    executou, total = _contar_execucoes({"a_cada_n": 1}, 4)
+    assert executou == [True, True, True, True]
+    assert total == 4
+
+
+def test_a_cada_2_executa_so_na_primeira_e_na_terceira():
+    executou, total = _contar_execucoes({"a_cada_n": 2}, 4)
+    assert executou == [True, False, True, False]
+    assert total == 2
+
+
+def test_a_cada_3_executa_de_tres_em_tres():
+    _, total = _contar_execucoes({"a_cada_n": 3}, 7)
+    assert total == 3  # aparições 1, 4 e 7
+
+
+def test_intervalo_minimo_bloqueia_execucao_rapida(monkeypatch):
+    relogio = {"t": 100.0}
+    monkeypatch.setattr(at.time, "monotonic", lambda: relogio["t"])
+    chamadas = []
+    controle = at.ControleAcao(
+        {**ACAO_VALIDA, "tipo": "unica", "intervalo_minimo_s": 60}, threshold=0.8,
+        executor=lambda passos: chamadas.append(passos),
+    )
+    assert controle.ao_detectar() is True
+    controle.ao_medir(0.10)
+    relogio["t"] += 30  # só 30 s depois
+    assert controle.ao_detectar() is False
+    controle.ao_medir(0.10)
+    relogio["t"] += 31  # agora já se passaram 61 s
+    assert controle.ao_detectar() is True
+    assert len(chamadas) == 2
+
+
+def test_variacao_padrao_nao_muda_comportamento():
+    executou, total = _contar_execucoes({}, 3)
+    assert total == 3

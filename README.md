@@ -152,6 +152,27 @@ Configuração:
      no celular.
 4. Inicie a captura. Ajuste o limiar de confiança do evento se precisar.
 
+Eventos e modos:
+
+- A tela lista os eventos do perfil. Marque **ativo** ao lado de cada um para
+  que ele rode junto com os outros. Cada evento ativo tem o próprio monitor e a
+  própria imagem, e todos rodam ao mesmo tempo.
+- **Uma vez:** o evento clica no ponto e envia a mensagem quando a imagem
+  aparece.
+- **Periódica:** o evento clica no ponto e depois envia a mensagem a cada
+  intervalo, até acabar a duração. Com duração 90 e intervalo 30, os envios
+  acontecem em 0, 30, 60 e 90 segundos. Durante a execução, novas detecções
+  daquele evento são ignoradas.
+- Herança: um evento sem ponto de clique próprio usa o do primeiro evento.
+  Imagem e mensagem nunca são herdadas. A mensagem padrão é `!abrir` no
+  primeiro evento e `!atacar` nos demais.
+- **Variação** (por evento): em **A cada N disparos**, 1 executa em toda
+  aparição, 2 executa em cada segunda aparição, e assim por diante. Em
+  **Intervalo mínimo (s)**, a ação espera esse tempo desde a última execução
+  antes de executar de novo. As duas regras valem juntas.
+- Crie outros eventos em **+ Novo evento**. Cada um precisa de imagem
+  calibrada antes de ser marcado como ativo.
+
 Regras de funcionamento:
 
 - A ação é executada na thread de detecção, sem passar pelo celular.

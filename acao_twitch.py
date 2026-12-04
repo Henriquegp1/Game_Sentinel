@@ -14,6 +14,7 @@
 import ctypes
 import logging
 import os
+import threading
 import time
 
 logger = logging.getLogger("game_sentinel.acao")
@@ -37,20 +38,37 @@ def acao_ativa(acao) -> bool:
     )
 
 
-def montar_passos(clique, texto: str) -> list:
-    """Sequência: clicar no campo, esperar, digitar, esperar, Enter."""
+def passos_clique(clique) -> list:
+    """Só o clique no campo de mensagem."""
     if clique is None:
         raise ValueError("Ponto de clique não marcado")
+    x, y = clique
+    return [("clicar", int(x), int(y)), ("esperar", ESPERA_APOS_CLIQUE)]
+
+
+def passos_mensagem(texto: str) -> list:
+    """Digita a mensagem e pressiona Enter."""
     if not (texto or "").strip():
         raise ValueError("Texto da mensagem está vazio")
-    x, y = clique
-    return [
-        ("clicar", int(x), int(y)),
-        ("esperar", ESPERA_APOS_CLIQUE),
-        ("digitar", texto),
-        ("esperar", ESPERA_ANTES_ENTER),
-        ("enter",),
-    ]
+    return [("digitar", texto), ("esperar", ESPERA_ANTES_ENTER), ("enter",)]
+
+
+def montar_passos(clique, texto: str) -> list:
+    """Sequência completa: clicar, esperar, digitar, esperar, Enter."""
+    return passos_clique(clique) + passos_mensagem(texto)
+
+
+def tipo_da_acao(acao: dict) -> str:
+    return acao.get("tipo", "unica")
+
+
+def envios_periodicos(duracao_s: int, intervalo_s: int) -> int:
+    """Quantas mensagens: uma no início e uma a cada intervalo até a duração.
+
+    Ex.: duração 90 e intervalo 30 dá envios em 0, 30, 60 e 90 segundos.
+    """
+    intervalo_s = max(1, int(intervalo_s))
+    return max(0, int(duracao_s)) // intervalo_s + 1
 
 
 # ----------------------------------------------------------------------
@@ -60,45 +78,114 @@ def montar_passos(clique, texto: str) -> list:
 class ControleAcao:
     """Decide quando executar a ação de um evento.
 
-    Rearme: depois de um disparo, só executa de novo quando a confiança
+    Tipo "unica": executa a sequência completa uma vez por aparição.
+    Tipo "periodica": clica no campo e depois envia a mensagem a cada
+    intervalo, durante a duração configurada. Roda em segundo plano e
+    pode ser cancelada com parar().
+
+    Rearme: depois de um disparo, só dispara de novo quando a confiança
     cai abaixo de (limiar - 0,05), ou seja, quando a imagem sai da tela.
-    Uma imagem que fica parada não gera envios repetidos. Não há
-    intervalo de tempo.
+    Enquanto uma execução periódica roda, novas detecções são ignoradas.
     """
 
     def __init__(self, acao: dict, threshold: float, executor=None, on_resultado=None):
-        self._passos = montar_passos(acao["clique"], acao["texto"])
+        self._tipo = tipo_da_acao(acao)
+        self._clique = acao["clique"]
+        self._texto = acao["texto"]
+        self._duracao = int(acao.get("duracao_s", 90))
+        self._intervalo = int(acao.get("intervalo_s", 30))
+        if self._tipo == "unica":
+            self._passos = montar_passos(self._clique, self._texto)
+        else:
+            passos_clique(self._clique)
+            passos_mensagem(self._texto)
         self._limite_rearme = float(threshold) - MARGEM_REARME
         self._executor = executor or executar_passos
         self._on_resultado = on_resultado
         self._armado = True
+        self._parar = threading.Event()
+        self._worker = None
+        # Variação: só executa a cada N aparições, e respeita um intervalo
+        # mínimo em segundos entre execuções.
+        self._a_cada = max(1, int(acao.get("a_cada_n", 1)))
+        self._intervalo_min = max(0, int(acao.get("intervalo_minimo_s", 0)))
+        self._aparicoes = 0
+        self._ultima_execucao = None
 
     @property
     def armado(self) -> bool:
         return self._armado
 
+    @property
+    def ocupado(self) -> bool:
+        return self._worker is not None and self._worker.is_alive()
+
     def ao_detectar(self) -> bool:
         """Chamado quando o evento é detectado. Retorna True se executou."""
-        if not self._armado:
+        if not self._armado or self.ocupado:
             return False
         self._armado = False
+
+        # Cada aparição conta, mesmo as que não executam.
+        self._aparicoes += 1
+        if (self._aparicoes - 1) % self._a_cada != 0:
+            return False
+        agora = time.monotonic()
+        if (
+            self._ultima_execucao is not None
+            and agora - self._ultima_execucao < self._intervalo_min
+        ):
+            return False
+        self._ultima_execucao = agora
+
+        if self._tipo == "unica":
+            self._executar_unica()
+        else:
+            self._parar.clear()
+            self._worker = threading.Thread(target=self._executar_periodica, daemon=True)
+            self._worker.start()
+        return True
+
+    def _executar_unica(self):
         try:
             self._executor(self._passos)
             sucesso = True
         except Exception:
             logger.exception("Falha ao executar a ação do evento")
             sucesso = False
+        self._avisar(sucesso)
+
+    def _executar_periodica(self):
+        try:
+            self._executor(passos_clique(self._clique))
+            total = envios_periodicos(self._duracao, self._intervalo)
+            for k in range(total):
+                if self._parar.is_set():
+                    break
+                self._executor(passos_mensagem(self._texto))
+                if k < total - 1:
+                    self._parar.wait(self._intervalo)
+            sucesso = True
+        except Exception:
+            logger.exception("Falha na ação periódica do evento")
+            sucesso = False
+        self._avisar(sucesso)
+
+    def _avisar(self, sucesso: bool):
         if self._on_resultado is not None:
             try:
                 self._on_resultado(sucesso)
             except Exception:
                 logger.exception("Callback da ação falhou")
-        return True
 
     def ao_medir(self, confianca: float) -> None:
         """Alimentado a cada leitura de confiança, para o rearme."""
         if confianca < self._limite_rearme:
             self._armado = True
+
+    def parar(self) -> None:
+        """Cancela uma execução periódica em andamento."""
+        self._parar.set()
 
 
 # ----------------------------------------------------------------------

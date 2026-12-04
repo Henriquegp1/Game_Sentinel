@@ -86,6 +86,8 @@ class App(TelaTwitchMixin, ctk.CTk):
             pass  # não trava o app se o ícone não existir nessa máquina
 
         self._servidor: ServidorThread | None = None
+        self._monitores_eventos: dict = {}
+        self._controles_eventos: dict = {}
         self._monitor: MonitorPartida | None = None
         self._perfil_ativo = perfis.perfil_ativo()
         self._identidade_perfil = perfis.identidade_perfil(self._perfil_ativo)
@@ -557,6 +559,113 @@ class App(TelaTwitchMixin, ctk.CTk):
     # ------------------------------------------------------------------
     # Ações
     # ------------------------------------------------------------------
+    # ------------------------------------------------------------------
+    # Monitores por evento
+    # ------------------------------------------------------------------
+    # _monitor e _controle_acao continuam existindo para o evento exibido,
+    # então o diagnóstico e os textos de confiança seguem funcionando.
+    def _chave_evento(self):
+        return getattr(self, "_evento_ativo", None)
+
+    @property
+    def _monitor(self):
+        return self._monitores_eventos.get(self._chave_evento())
+
+    @_monitor.setter
+    def _monitor(self, valor):
+        chave = self._chave_evento()
+        if valor is None:
+            self._monitores_eventos.pop(chave, None)
+        else:
+            self._monitores_eventos[chave] = valor
+
+    @property
+    def _controle_acao(self):
+        return self._controles_eventos.get(self._chave_evento())
+
+    @_controle_acao.setter
+    def _controle_acao(self, valor):
+        chave = self._chave_evento()
+        if valor is None:
+            self._controles_eventos.pop(chave, None)
+        else:
+            self._controles_eventos[chave] = valor
+
+    def _eventos_a_monitorar(self) -> list:
+        """O evento exibido, mais os outros eventos com ação ativa e calibrados."""
+        nomes = [self._evento_ativo]
+        for ev in perfis.listar_eventos_perfil(self._perfil_ativo):
+            nome = ev["nome"]
+            if nome == self._evento_ativo:
+                continue
+            acao = perfis.carregar_acao_efetiva(self._perfil_ativo, nome)
+            if acao_twitch.acao_ativa(acao) and calibracao.existe_calibracao_salva(
+                self._perfil_ativo, nome,
+            ):
+                nomes.append(nome)
+        return nomes
+
+    def _criar_monitor_evento(self, nome: str):
+        """Cria o monitor e o controle de ação de um evento, sem iniciar."""
+        exibido = nome == self._evento_ativo
+        if exibido:
+            regiao = self._regiao_atual
+            threshold = self._threshold
+        else:
+            regiao = calibracao.carregar_regiao_salva(self._perfil_ativo, nome)
+            threshold = perfis.carregar_threshold_evento(self._perfil_ativo, nome)
+
+        template = perfis.caminhos_evento_perfil(self._perfil_ativo, nome)["template"]
+        if exibido and not os.path.exists(template):
+            template = perfis.caminhos_perfil(self._perfil_ativo)["template"]
+        if not os.path.exists(template):
+            raise FileNotFoundError(template)
+
+        if exibido:
+            on_match = self._on_match
+            on_near = self._on_near_match
+        else:
+            on_match = lambda n=nome: self._disparar_outro_evento(n)  # noqa: E731
+            on_near = lambda c, n=nome: self._medir_outro_evento(n, c)  # noqa: E731
+
+        monitor = MonitorPartida(
+            regiao=regiao,
+            template_path=template,
+            threshold=threshold,
+            intervalo=INTERVALO_CAPTURA,
+            cooldown=COOLDOWN_APOS_MATCH,
+            on_match=on_match,
+            on_near_match=on_near,
+            on_error=self._on_monitor_erro,
+            on_cooldown=self._on_monitor_cooldown,
+        )
+        self._monitores_eventos[nome] = monitor
+
+        acao = perfis.carregar_acao_efetiva(self._perfil_ativo, nome)
+        if acao_twitch.acao_ativa(acao):
+            self._controles_eventos[nome] = acao_twitch.ControleAcao(
+                acao, threshold, on_resultado=self._on_acao_resultado,
+            )
+
+    def _disparar_outro_evento(self, nome: str):
+        """Chamado pela thread do monitor de um evento que não está exibido."""
+        controle = self._controles_eventos.get(nome)
+        if controle is not None:
+            controle.ao_detectar()
+
+    def _medir_outro_evento(self, nome: str, confianca: float):
+        controle = self._controles_eventos.get(nome)
+        if controle is not None:
+            controle.ao_medir(confianca)
+
+    def _parar_todos_monitores(self):
+        for monitor in self._monitores_eventos.values():
+            monitor.parar()
+        for controle in self._controles_eventos.values():
+            controle.parar()
+        self._monitores_eventos.clear()
+        self._controles_eventos.clear()
+
     def iniciar(self):
         """Liga só a captura de tela/matching -- o servidor já está de
         pé desde a abertura do app (ver _iniciar_servidor)."""
@@ -566,40 +675,22 @@ class App(TelaTwitchMixin, ctk.CTk):
             self._registrar_evento("Calibração necessária antes de iniciar", theme.YELLOW_ALERT)
             return
 
-        template_evento = perfis.caminhos_evento_perfil(self._perfil_ativo, self._evento_ativo)["template"]
-        if not os.path.exists(template_evento):
-            template_evento = perfis.caminhos_perfil(self._perfil_ativo)["template"]
-
+        # Um monitor por evento: o exibido sempre, e os demais que estiverem
+        # marcados como ativos com ação. Todos rodam ao mesmo tempo.
         try:
-            self._monitor = MonitorPartida(
-                regiao=self._regiao_atual,
-                template_path=template_evento,
-                threshold=self._threshold,
-                intervalo=INTERVALO_CAPTURA,
-                cooldown=COOLDOWN_APOS_MATCH,
-                on_match=self._on_match,
-                on_near_match=self._on_near_match,
-                on_error=self._on_monitor_erro,
-                on_cooldown=self._on_monitor_cooldown,
-            )
+            for nome in self._eventos_a_monitorar():
+                self._criar_monitor_evento(nome)
         except FileNotFoundError:
             self.label_status.configure(text="● Erro no Template", text_color=theme.RED_DANGER)
             self._registrar_evento(
                 tipo_evento=eventos.TipoEvento.TEMPLATE_INVALIDO,
                 descricao_extra="Faça uma nova calibração",
             )
+            self._parar_todos_monitores()
             return
 
-        # Evento com ação ativa: a detecção executa a ação na tela em vez de
-        # tocar o alarme no celular.
-        acao = perfis.carregar_acao_evento(self._perfil_ativo, self._evento_ativo)
-        self._controle_acao = None
-        if acao_twitch.acao_ativa(acao):
-            self._controle_acao = acao_twitch.ControleAcao(
-                acao, self._threshold, on_resultado=self._on_acao_resultado,
-            )
-
-        self._monitor.start()
+        for monitor in list(self._monitores_eventos.values()):
+            monitor.start()
         self._aplicar_modo_acao()
 
         self.label_status.configure(text="● Monitorando...", text_color=theme.GREEN_OK)
@@ -608,7 +699,7 @@ class App(TelaTwitchMixin, ctk.CTk):
         self.btn_parar.configure(state="normal")
 
     def _selecionar_perfil(self, nome: str):
-        if self._monitor is not None:
+        if self._monitores_eventos:
             self.parar()
         perfis.selecionar_perfil(nome)
         self._perfil_ativo = nome
@@ -641,7 +732,7 @@ class App(TelaTwitchMixin, ctk.CTk):
         self._aplicar_modo_acao()
 
     def _selecionar_evento(self, nome_evento: str):
-        if self._monitor is not None:
+        if self._monitores_eventos:
             self.parar()
         perfis.selecionar_evento_perfil(self._perfil_ativo, nome_evento)
         self._evento_ativo = nome_evento
@@ -791,10 +882,7 @@ class App(TelaTwitchMixin, ctk.CTk):
         # fecha sem o monitoramento nunca ter sido iniciado).
         estava_rodando = self.btn_parar.cget("state") == "normal"
 
-        if self._monitor:
-            self._monitor.parar()
-            self._monitor = None
-        self._controle_acao = None
+        self._parar_todos_monitores()
 
         self.label_status.configure(text="● Pronto para iniciar", text_color=theme.BLUE)
         self._atualizar_status_confianca()

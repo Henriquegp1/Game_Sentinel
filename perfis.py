@@ -304,6 +304,30 @@ def salvar_acao_evento(nome_perfil: str, nome_evento: str, acao: dict | None) ->
     _salvar_config_perfil(nome_perfil, dados)
 
 
+def evento_principal(nome_perfil: str) -> str | None:
+    """Primeiro evento do perfil. Os demais herdam dele o ponto de clique."""
+    dados = _padronizar_eventos_config(_carregar_config_perfil(nome_perfil))
+    nomes = list(dados["eventos"].keys())
+    return nomes[0] if nomes else None
+
+
+def carregar_acao_efetiva(nome_perfil: str, nome_evento: str) -> dict | None:
+    """Ação que realmente será executada.
+
+    Se o evento não tem ponto de clique próprio, usa o do primeiro evento.
+    Imagem e mensagem nunca são herdadas.
+    """
+    acao = carregar_acao_evento(nome_perfil, nome_evento)
+    if acao is None:
+        return None
+    if acao.get("clique") is None:
+        principal = evento_principal(nome_perfil)
+        if principal and principal != nome_evento:
+            clique = (carregar_acao_evento(nome_perfil, principal) or {}).get("clique")
+            acao = {**acao, "clique": clique}
+    return acao
+
+
 def carregar_threshold(nome: str) -> float:
     try:
         dados = _padronizar_eventos_config(_carregar_config_perfil(nome))
