@@ -24,8 +24,13 @@ def _disparar(controle):
 def test_acao_ativa_exige_ligada_clique_e_texto():
     assert at.acao_ativa(ACAO_VALIDA) is True
     assert at.acao_ativa({**ACAO_VALIDA, "ativa": False}) is False
-    assert at.acao_ativa({**ACAO_VALIDA, "clique": None}) is False
-    assert at.acao_ativa({**ACAO_VALIDA, "texto": "   "}) is False
+    # Sem clique, a ação continua válida se tiver mensagem (cliques são opcionais)
+    assert at.acao_ativa({**ACAO_VALIDA, "clique": None}) is True
+    assert at.acao_ativa({"ativa": True, "clique": None, "texto": "", "usar_mensagem": True}) is False
+    assert at.acao_ativa({"ativa": True, "cliques": [], "usar_cliques": False, "texto": "x", "usar_mensagem": False}) is False
+    # Mensagem vazia com clique marcado: a ação faz só o clique
+    assert at.acao_ativa({**ACAO_VALIDA, "texto": "   "}) is True
+    assert at.acao_ativa({**ACAO_VALIDA, "texto": "   ", "usar_mensagem": True, "tipo": "periodica"}) is False
     assert at.acao_ativa(None) is False
 
 
@@ -127,7 +132,7 @@ def test_acao_fica_no_evento_e_nao_some_com_o_threshold(perfis_isolados):
     perfis.salvar_threshold_evento("Twitch", "Principal", 0.85)
     perfis.salvar_acao_evento("Twitch", "Principal", ACAO_VALIDA)
 
-    assert perfis.carregar_acao_evento("Twitch", "Principal") == ACAO_VALIDA
+    assert perfis.carregar_acao_evento("Twitch", "Principal") == at.normalizar_acao(ACAO_VALIDA)
     assert perfis.carregar_threshold_evento("Twitch", "Principal") == 0.85
 
 
@@ -135,7 +140,7 @@ def test_acao_nao_apaga_regiao_nem_outros_eventos(perfis_isolados):
     perfis.salvar_acao_evento("Twitch", "Principal", ACAO_VALIDA)
     perfis.salvar_acao_evento("Twitch", "Outros", {"ativa": False, "clique": None, "texto": "x"})
     assert perfis.carregar_acao_evento("Twitch", "Outros")["texto"] == "x"
-    assert perfis.carregar_acao_evento("Twitch", "Principal") == ACAO_VALIDA
+    assert perfis.carregar_acao_evento("Twitch", "Principal") == at.normalizar_acao(ACAO_VALIDA)
 
 
 def test_remover_acao_volta_a_notificar(perfis_isolados):
@@ -206,14 +211,14 @@ def test_clique_herdado_do_primeiro_evento(perfis_isolados):
     perfis.salvar_acao_evento("Twitch", "Principal", {"ativa": True, "clique": [10, 20], "texto": "!abrir"})
     perfis.salvar_acao_evento("Twitch", "Ataque", {"ativa": True, "clique": None, "texto": "!atacar"})
     efetiva = perfis.carregar_acao_efetiva("Twitch", "Ataque")
-    assert efetiva["clique"] == [10, 20]
+    assert efetiva["cliques"] == [[10, 20]]
     assert efetiva["texto"] == "!atacar"  # mensagem não é herdada
 
 
 def test_clique_proprio_nao_e_substituido(perfis_isolados):
     perfis.salvar_acao_evento("Twitch", "Principal", {"ativa": True, "clique": [10, 20], "texto": "!abrir"})
     perfis.salvar_acao_evento("Twitch", "Ataque", {"ativa": True, "clique": [1, 2], "texto": "!atacar"})
-    assert perfis.carregar_acao_efetiva("Twitch", "Ataque")["clique"] == [1, 2]
+    assert perfis.carregar_acao_efetiva("Twitch", "Ataque")["cliques"] == [[1, 2]]
 
 
 # ----------------------------------------------------------------------
@@ -326,3 +331,80 @@ def test_espera_padrao_zero_nao_muda_a_sequencia():
     _disparar(controle)
     assert chamadas[0][0] == ("clicar", 300, 900)
     assert any(p[0] == "digitar" for p in chamadas[0])
+
+
+# ----------------------------------------------------------------------
+# Lista de cliques, mensagem opcional e renomear evento
+# ----------------------------------------------------------------------
+
+def test_normalizar_converte_formato_antigo_em_lista():
+    n = at.normalizar_acao({"ativa": True, "clique": [5, 6], "texto": "!x"})
+    assert n["cliques"] == [[5, 6]]
+    assert "clique" not in n
+    assert n["usar_cliques"] is True and n["usar_mensagem"] is True
+
+
+def test_varios_cliques_viram_sequencia_na_ordem():
+    passos = at.passos_cliques([[1, 1], [2, 2], [3, 3]])
+    cliques = [p[1:3] for p in passos if p[0] == "clicar"]
+    assert cliques == [(1, 1), (2, 2), (3, 3)]
+
+
+def test_acao_so_com_cliques_executa_sem_mensagem():
+    chamadas = []
+    controle = at.ControleAcao(
+        {"ativa": True, "cliques": [[9, 9]], "usar_cliques": True,
+         "texto": "", "usar_mensagem": False},
+        threshold=0.8, executor=lambda passos: chamadas.append(passos),
+    )
+    _disparar(controle)
+    assert len(chamadas) == 1
+    assert all(p[0] != "digitar" for p in chamadas[0])
+
+
+def test_acao_so_com_mensagem_executa_sem_cliques():
+    chamadas = []
+    controle = at.ControleAcao(
+        {"ativa": True, "cliques": [[9, 9]], "usar_cliques": False,
+         "texto": "!ok", "usar_mensagem": True},
+        threshold=0.8, executor=lambda passos: chamadas.append(passos),
+    )
+    _disparar(controle)
+    assert all(p[0] != "clicar" for p in chamadas[0])
+    assert any(p[0] == "digitar" for p in chamadas[0])
+
+
+def test_periodica_sem_mensagem_e_recusada():
+    with pytest.raises(ValueError):
+        at.ControleAcao(
+            {"ativa": True, "cliques": [[1, 1]], "tipo": "periodica",
+             "usar_mensagem": False, "texto": "x"},
+            threshold=0.8,
+        )
+
+
+def test_renomear_mantem_acao_e_template(perfis_isolados):
+    perfis.salvar_acao_evento("Twitch", "Principal", {"ativa": True, "cliques": [[4, 4]], "texto": "!abrir"})
+    caminho = perfis.caminhos_evento_perfil("Twitch", "Principal")["template"]
+    import os
+    os.makedirs(os.path.dirname(caminho), exist_ok=True)
+    open(caminho, "wb").write(b"x")
+
+    novo = perfis.renomear_evento_perfil("Twitch", "Principal", "Baú")
+    assert novo == "Baú"
+    assert perfis.carregar_acao_evento("Twitch", "Baú")["cliques"] == [[4, 4]]
+    assert os.path.exists(perfis.caminhos_evento_perfil("Twitch", "Baú")["template"])
+    assert not os.path.exists(caminho)
+
+
+def test_renomear_para_nome_existente_falha(perfis_isolados):
+    perfis.salvar_acao_evento("Twitch", "Principal", {"ativa": True, "cliques": [[1, 1]], "texto": "a"})
+    perfis.salvar_acao_evento("Twitch", "Ataque", {"ativa": True, "cliques": [[2, 2]], "texto": "b"})
+    with pytest.raises(ValueError, match="Já existe"):
+        perfis.renomear_evento_perfil("Twitch", "Ataque", "Principal")
+
+
+def test_renomear_para_vazio_falha(perfis_isolados):
+    perfis.salvar_acao_evento("Twitch", "Principal", {"ativa": True, "cliques": [[1, 1]], "texto": "a"})
+    with pytest.raises(ValueError, match="vazio"):
+        perfis.renomear_evento_perfil("Twitch", "Principal", "   ")

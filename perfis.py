@@ -286,26 +286,32 @@ def logo_perfil(nome: str) -> str | None:
 
 
 def carregar_acao_evento(nome_perfil: str, nome_evento: str) -> dict | None:
-    """Ação configurada no evento (clique, texto, ativa), ou None."""
+    """Ação configurada no evento (cliques, mensagem, modo), ou None."""
+    import acao_twitch
+
     dados = _padronizar_eventos_config(_carregar_config_perfil(nome_perfil))
     evento = dados["eventos"].get(_nome_seguro(nome_evento), {})
     acao = evento.get("acao")
-    return dict(acao) if isinstance(acao, dict) else None
+    if not isinstance(acao, dict):
+        return None
+    return acao_twitch.normalizar_acao(acao)
 
 
 def salvar_acao_evento(nome_perfil: str, nome_evento: str, acao: dict | None) -> None:
     """Grava a ação no evento. None remove a ação e volta a notificar."""
+    import acao_twitch
+
     dados = _padronizar_eventos_config(_carregar_config_perfil(nome_perfil))
     evento = dados["eventos"].setdefault(_nome_seguro(nome_evento), {})
     if acao is None:
         evento.pop("acao", None)
     else:
-        evento["acao"] = dict(acao)
+        evento["acao"] = acao_twitch.normalizar_acao(acao)
     _salvar_config_perfil(nome_perfil, dados)
 
 
 def evento_principal(nome_perfil: str) -> str | None:
-    """Primeiro evento do perfil. Os demais herdam dele o ponto de clique."""
+    """Primeiro evento do perfil. Os demais herdam dele os cliques."""
     dados = _padronizar_eventos_config(_carregar_config_perfil(nome_perfil))
     nomes = list(dados["eventos"].keys())
     return nomes[0] if nomes else None
@@ -314,18 +320,50 @@ def evento_principal(nome_perfil: str) -> str | None:
 def carregar_acao_efetiva(nome_perfil: str, nome_evento: str) -> dict | None:
     """Ação que realmente será executada.
 
-    Se o evento não tem ponto de clique próprio, usa o do primeiro evento.
+    Se o evento não tem cliques próprios, usa os do primeiro evento.
     Imagem e mensagem nunca são herdadas.
     """
     acao = carregar_acao_evento(nome_perfil, nome_evento)
     if acao is None:
         return None
-    if acao.get("clique") is None:
+    if not acao["cliques"] and acao["usar_cliques"]:
         principal = evento_principal(nome_perfil)
-        if principal and principal != nome_evento:
-            clique = (carregar_acao_evento(nome_perfil, principal) or {}).get("clique")
-            acao = {**acao, "clique": clique}
+        if principal and principal != _nome_seguro(nome_evento):
+            herdados = (carregar_acao_evento(nome_perfil, principal) or {}).get("cliques", [])
+            acao = {**acao, "cliques": herdados}
     return acao
+
+
+def renomear_evento_perfil(nome_perfil: str, nome_antigo: str, nome_novo: str) -> str:
+    """Troca o nome de um evento, mantendo sua calibração e sua ação.
+
+    Retorna o nome final (já normalizado). Lança ValueError se o nome novo
+    estiver vazio ou já existir.
+    """
+    novo = _nome_seguro(nome_novo.strip()) if nome_novo and nome_novo.strip() else ""
+    if not novo:
+        raise ValueError("O nome do evento não pode ficar vazio.")
+    antigo = _nome_seguro(nome_antigo)
+    if novo == antigo:
+        return antigo
+
+    dados = _padronizar_eventos_config(_carregar_config_perfil(nome_perfil))
+    if antigo not in dados["eventos"]:
+        raise ValueError("Evento não encontrado.")
+    if novo in dados["eventos"]:
+        raise ValueError(f"Já existe um evento chamado \"{novo}\".")
+
+    dados["eventos"][novo] = dados["eventos"].pop(antigo)
+    if dados.get("evento_ativo") == antigo:
+        dados["evento_ativo"] = novo
+
+    caminho_antigo = caminhos_evento_perfil(nome_perfil, antigo)["template"]
+    caminho_novo = caminhos_evento_perfil(nome_perfil, novo)["template"]
+    if os.path.exists(caminho_antigo):
+        os.replace(caminho_antigo, caminho_novo)
+
+    _salvar_config_perfil(nome_perfil, dados)
+    return novo
 
 
 def carregar_threshold(nome: str) -> float:

@@ -105,14 +105,20 @@ def area_rolavel(master, bg, height=None, padx=0, **pack_kw):
     barra.place(relx=1.0, rely=0.0, relheight=1.0, anchor="ne")
     canvas.configure(yscrollcommand=barra.definir)
 
-    interior.bind(
-        "<Configure>",
-        lambda e: canvas.configure(scrollregion=canvas.bbox("all")),
-    )
-    canvas.bind(
-        "<Configure>",
-        lambda e: canvas.itemconfigure(janela, width=max(1, e.width - 2 * padx)),
-    )
+    def atualizar(_=None):
+        # Altura da região rolável = altura do conteúdo, nunca menor que a janela.
+        # Assim o canvas não rola além do conteúdo, e a barra reflete a posição real.
+        largura = max(1, canvas.winfo_width())
+        altura = max(interior.winfo_reqheight(), canvas.winfo_height(), 1)
+        canvas.itemconfigure(janela, width=max(1, largura - 2 * padx))
+        canvas.configure(scrollregion=(0, 0, largura, altura))
+        primeiro, ultimo = canvas.yview()
+        if primeiro < 0.0:
+            canvas.yview_moveto(0.0)
+        barra.definir(*canvas.yview())
+
+    interior.bind("<Configure>", atualizar)
+    canvas.bind("<Configure>", atualizar)
 
     externo.pack(**pack_kw)
     interior._externo = externo

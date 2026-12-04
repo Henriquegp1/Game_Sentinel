@@ -163,9 +163,18 @@ Eventos e modos:
   intervalo, até acabar a duração. Com duração 90 e intervalo 30, os envios
   acontecem em 0, 30, 60 e 90 segundos. Durante a execução, novas detecções
   daquele evento são ignoradas.
-- Herança: um evento sem ponto de clique próprio usa o do primeiro evento.
-  Imagem e mensagem nunca são herdadas. A mensagem padrão é `!abrir` no
-  primeiro evento e `!atacar` nos demais.
+- **Cliques:** cada evento tem uma lista de cliques, feitos na ordem. Use
+  **+ Adicionar clique** para marcar um ponto com contagem de 3 segundos. Em cada
+  linha, **↑** e **↓** mudam a ordem, **Recapturar** troca a posição e **Remover**
+  apaga o clique. A caixa **Executar cliques** liga e desliga a lista inteira.
+- **Mensagem:** a caixa **Enviar mensagem** liga e desliga a mensagem. Com ela
+  desligada, o evento só faz os cliques. O modo Periódica precisa de mensagem.
+- **Herança:** um evento sem cliques próprios usa a lista do primeiro evento,
+  e mostra isso na tela. Imagem e mensagem nunca são herdadas. A mensagem padrão
+  é `!abrir` no primeiro evento e `!atacar` nos demais.
+- **Renomear:** em **Evento em edição**, troque o nome e clique em **Salvar
+  nome**. A calibração e a ação do evento são mantidas. O evento em edição aparece
+  destacado em verde na lista.
 - **Variação** (por evento): **Executar a cada N aparições da imagem** define
   quantas aparições são necessárias para executar. 1 executa em toda aparição,
   2 executa só na 1ª, 3ª, 5ª... (uma sim, uma não). **Intervalo mínimo entre

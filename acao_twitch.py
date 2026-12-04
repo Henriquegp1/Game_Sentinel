@@ -28,14 +28,51 @@ MARGEM_REARME = 0.05
 # Dados da ação
 # ----------------------------------------------------------------------
 
+def normalizar_acao(acao):
+    """Acerta a forma da ação. Aceita o formato antigo (um clique só)."""
+    if acao is None:
+        return None
+    n = dict(acao)
+    cliques = n.get("cliques")
+    if cliques is None:
+        antigo = n.get("clique")
+        cliques = [antigo] if antigo is not None else []
+    n["cliques"] = [[int(x), int(y)] for x, y in cliques]
+    n.pop("clique", None)
+    # Lista vazia com cliques ligados significa "usar os do primeiro evento".
+    n.setdefault("usar_cliques", True)
+    n.setdefault("usar_mensagem", True)
+    n.setdefault("texto", "")
+    return n
+
+
 def acao_ativa(acao) -> bool:
-    """Um evento executa ação só se ela estiver ligada e completa."""
-    return (
-        isinstance(acao, dict)
-        and bool(acao.get("ativa"))
-        and acao.get("clique") is not None
-        and bool((acao.get("texto") or "").strip())
-    )
+    """Um evento executa ação se estiver ligado e tiver algo a fazer.
+
+    Periódica precisa de mensagem, porque é ela que se repete.
+    """
+    n = normalizar_acao(acao) if isinstance(acao, dict) else None
+    if not n or not n.get("ativa"):
+        return False
+    tem_cliques = bool(n["usar_cliques"] and n["cliques"])
+    tem_mensagem = bool(n["usar_mensagem"] and (n["texto"] or "").strip())
+    if tipo_da_acao(n) == "periodica" and not tem_mensagem:
+        return False
+    return tem_cliques or tem_mensagem
+
+
+def montar_passos(clique, texto: str) -> list:
+    """Sequência com um clique e uma mensagem (compatível com a versão anterior)."""
+    return passos_clique(clique) + passos_mensagem(texto)
+
+
+def passos_cliques(cliques) -> list:
+    """Clica em cada ponto da lista, na ordem."""
+    passos = []
+    for x, y in cliques:
+        passos.append(("clicar", int(x), int(y)))
+        passos.append(("esperar", ESPERA_APOS_CLIQUE))
+    return passos
 
 
 def passos_clique(clique) -> list:
@@ -51,11 +88,6 @@ def passos_mensagem(texto: str) -> list:
     if not (texto or "").strip():
         raise ValueError("Texto da mensagem está vazio")
     return [("digitar", texto), ("esperar", ESPERA_ANTES_ENTER), ("enter",)]
-
-
-def montar_passos(clique, texto: str) -> list:
-    """Sequência completa: clicar, esperar, digitar, esperar, Enter."""
-    return passos_clique(clique) + passos_mensagem(texto)
 
 
 def tipo_da_acao(acao: dict) -> str:
@@ -91,16 +123,21 @@ class ControleAcao:
     """
 
     def __init__(self, acao: dict, threshold: float, executor=None, on_resultado=None):
-        self._tipo = tipo_da_acao(acao)
-        self._clique = acao["clique"]
-        self._texto = acao["texto"]
-        self._duracao = int(acao.get("duracao_s", 90))
-        self._intervalo = int(acao.get("intervalo_s", 30))
-        self._espera_clique = max(0.0, float(acao.get("atraso_clique_s", 0)))
-        self._espera_mensagem = max(0.0, float(acao.get("atraso_mensagem_s", 0)))
+        n = normalizar_acao(acao)
+        self._tipo = tipo_da_acao(n)
+        self._cliques = n["cliques"] if n["usar_cliques"] else []
+        self._texto = n["texto"] if n["usar_mensagem"] else None
+        self._duracao = int(n.get("duracao_s", 90))
+        self._intervalo = int(n.get("intervalo_s", 30))
+        self._espera_clique = max(0.0, float(n.get("atraso_clique_s", 0)))
+        self._espera_mensagem = max(0.0, float(n.get("atraso_mensagem_s", 0)))
         # Valida já na criação, para o erro aparecer antes de iniciar.
-        passos_clique(self._clique)
-        passos_mensagem(self._texto)
+        if not self._cliques and self._texto is None:
+            raise ValueError("A ação não tem cliques nem mensagem")
+        if self._texto is not None:
+            passos_mensagem(self._texto)
+        if self._tipo == "periodica" and self._texto is None:
+            raise ValueError("Ação periódica precisa de mensagem")
         self._limite_rearme = float(threshold) - MARGEM_REARME
         self._executor = executor or executar_passos
         self._on_resultado = on_resultado
@@ -155,17 +192,20 @@ class ControleAcao:
         try:
             if self._espera_clique and self._parar.wait(self._espera_clique):
                 return  # cancelado durante a espera
-            if self._tipo == "unica":
-                if self._espera_mensagem:
-                    self._executor(passos_clique(self._clique))
+            if self._tipo == "unica" or self._texto is None:
+                if self._texto is None or not self._espera_mensagem:
+                    # Sem espera entre cliques e mensagem, tudo vai numa chamada só.
+                    passos = passos_cliques(self._cliques) if self._cliques else []
+                    if self._texto is not None:
+                        passos += passos_mensagem(self._texto)
+                    self._executor(passos)
+                else:
+                    self._executor(passos_cliques(self._cliques))
                     if self._parar.wait(self._espera_mensagem):
                         return
                     self._executor(passos_mensagem(self._texto))
-                else:
-                    # Sem espera entre clique e mensagem, a sequência vai numa chamada só.
-                    self._executor(montar_passos(self._clique, self._texto))
             else:
-                self._executor(passos_clique(self._clique))
+                self._executor(passos_cliques(self._cliques))
                 if self._espera_mensagem and self._parar.wait(self._espera_mensagem):
                     return
                 total = envios_periodicos(self._duracao, self._intervalo)
