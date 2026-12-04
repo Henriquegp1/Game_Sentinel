@@ -196,6 +196,35 @@ class TelaTwitchMixin:
             corner_radius=8,
         ).pack(padx=16, pady=(12, 14))
 
+        # 5b. Tempo de espera
+        card45 = self._acao_card(conteudo, "Tempo de espera")
+        ctk.CTkLabel(
+            card45,
+            text="Quanto tempo o evento espera depois que a imagem aparece. "
+                 "Útil para dar tempo de uma variação ou de uma animação da tela.",
+            font=theme.font_corpo(11), text_color=theme.TEXT_MUTED,
+            wraplength=360, justify="left",
+        ).pack(padx=16, anchor="w", pady=(0, 6))
+        self._acao_var_espera_clique = ctk.StringVar(value="0")
+        self._acao_var_espera_mensagem = ctk.StringVar(value="0")
+        self._acao_bloco_campo(
+            card45, "Espera antes do clique (segundos)", self._acao_var_espera_clique,
+            "Tempo entre a aparição da imagem e o clique. "
+            "Ex.: 5 = clica 5 segundos depois que a imagem aparece. 0 = clica logo.",
+        )
+        self._acao_bloco_campo(
+            card45, "Espera antes da mensagem (segundos)", self._acao_var_espera_mensagem,
+            "Tempo entre o clique e o envio da primeira mensagem. "
+            "Ex.: 6 = envia a mensagem 6 segundos depois do clique. 0 = envia logo.",
+        )
+        ctk.CTkButton(
+            card45, text="Salvar tempo de espera", width=260,
+            command=self._acao_salvar_espera,
+            fg_color=theme.GRAY_BTN, hover_color=theme.GRAY_BTN_HOVER,
+            text_color=theme.TEXT_PRIMARY, font=theme.font_corpo_bold(13),
+            corner_radius=8,
+        ).pack(padx=16, pady=(10, 14))
+
         # 6. Teste
         card5 = self._acao_card(conteudo, "6. Testar")
         ctk.CTkButton(
@@ -219,8 +248,30 @@ class TelaTwitchMixin:
         )
         self._acao_msg.pack(anchor="w", pady=(12, 0))
 
+        # Textos explicativos acompanham a largura da janela, para não ficarem espremidos.
+        self._acao_conteudo = conteudo
+        conteudo.bind("<Configure>", self._acao_ajustar_textos)
+
         # Reavalia o modo depois que a janela principal estiver montada.
         self.after(600, self._aplicar_modo_acao)
+
+    def _acao_ajustar_textos(self, event):
+        largura = max(180, event.width - 70)
+        for rotulo in self._acao_rotulos_com_quebra(self._acao_conteudo):
+            rotulo.configure(wraplength=largura)
+
+    def _acao_rotulos_com_quebra(self, pai):
+        """Rótulos que têm quebra de linha definida (os textos explicativos)."""
+        achados = []
+        for filho in pai.winfo_children():
+            if isinstance(filho, ctk.CTkLabel):
+                try:
+                    if int(filho.cget("wraplength") or 0) > 0:
+                        achados.append(filho)
+                except (ValueError, TypeError):
+                    pass
+            achados.extend(self._acao_rotulos_com_quebra(filho))
+        return achados
 
     def _acao_bloco_campo(self, parent, titulo, variavel, explicacao):
         """Título, caixa de texto e explicação, empilhados."""
@@ -276,6 +327,8 @@ class TelaTwitchMixin:
             "intervalo_s": int(bruta.get("intervalo_s", INTERVALO_PADRAO)),
             "a_cada_n": int(bruta.get("a_cada_n", 1)),
             "intervalo_minimo_s": int(bruta.get("intervalo_minimo_s", 0)),
+            "atraso_clique_s": int(bruta.get("atraso_clique_s", 0)),
+            "atraso_mensagem_s": int(bruta.get("atraso_mensagem_s", 0)),
         }
 
     def _acao_carregar(self) -> dict:
@@ -333,6 +386,8 @@ class TelaTwitchMixin:
         self._acao_var_intervalo.set(str(acao["intervalo_s"]))
         self._acao_var_a_cada.set(str(acao["a_cada_n"]))
         self._acao_var_intervalo_min.set(str(acao["intervalo_minimo_s"]))
+        self._acao_var_espera_clique.set(str(acao["atraso_clique_s"]))
+        self._acao_var_espera_mensagem.set(str(acao["atraso_mensagem_s"]))
         self._acao_msg.configure(text="")
 
     def _acao_atualizar_clique(self):
@@ -507,6 +562,26 @@ class TelaTwitchMixin:
             )
         else:
             self._acao_mostrar_msg("Modo \"Uma vez\" salvo.", theme.GREEN_OK)
+        self._acao_aviso_reinicio()
+
+    def _acao_salvar_espera(self):
+        try:
+            clique = int(self._acao_var_espera_clique.get())
+            mensagem = int(self._acao_var_espera_mensagem.get())
+        except ValueError:
+            self._acao_mostrar_msg("As esperas devem ser números inteiros de segundos.", theme.RED_DANGER)
+            return
+        if clique < 0 or mensagem < 0:
+            self._acao_mostrar_msg("A espera não pode ser negativa.", theme.RED_DANGER)
+            return
+        acao = self._acao_carregar()
+        acao["atraso_clique_s"] = clique
+        acao["atraso_mensagem_s"] = mensagem
+        self._acao_salvar(acao)
+        self._acao_mostrar_msg(
+            f"Espera salva: clique em {clique} s, mensagem {mensagem} s depois do clique.",
+            theme.GREEN_OK,
+        )
         self._acao_aviso_reinicio()
 
     def _acao_testar(self):

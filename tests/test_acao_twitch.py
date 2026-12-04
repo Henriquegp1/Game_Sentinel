@@ -1,4 +1,6 @@
 """Testes da ação de evento (lógica pura, sem mouse nem teclado reais)."""
+import time
+
 import pytest
 
 import acao_twitch as at
@@ -6,6 +8,13 @@ import perfis
 
 
 ACAO_VALIDA = {"ativa": True, "clique": [300, 900], "texto": "!abrir"}
+
+
+def _disparar(controle):
+    """Dispara e espera a sequência terminar (execução agora é em thread)."""
+    resultado = controle.ao_detectar()
+    controle.aguardar(2)
+    return resultado
 
 
 # ----------------------------------------------------------------------
@@ -60,35 +69,35 @@ def controle_com_registro():
 
 def test_primeira_deteccao_executa_uma_vez(controle_com_registro):
     controle, execucoes, resultados = controle_com_registro
-    assert controle.ao_detectar() is True
+    assert _disparar(controle) is True
     assert len(execucoes) == 1
     assert resultados == [True]
 
 
 def test_imagem_parada_nao_executa_em_serie(controle_com_registro):
     controle, execucoes, _ = controle_com_registro
-    controle.ao_detectar()
+    _disparar(controle)
     for _ in range(50):
         controle.ao_medir(0.95)  # continua visível, acima do limite
-        assert controle.ao_detectar() is False
+        assert _disparar(controle) is False
     assert len(execucoes) == 1
 
 
 def test_rearma_quando_imagem_sai_da_tela(controle_com_registro):
     controle, execucoes, _ = controle_com_registro
-    controle.ao_detectar()
+    _disparar(controle)
     controle.ao_medir(0.10)  # saiu
     assert controle.armado is True
-    controle.ao_detectar()  # nova aparição
+    _disparar(controle)  # nova aparição
     assert len(execucoes) == 2
 
 
 def test_nao_rearma_com_confianca_ainda_proxima_do_limite(controle_com_registro):
     """Limite 0,80: rearme só abaixo de 0,75."""
     controle, execucoes, _ = controle_com_registro
-    controle.ao_detectar()
+    _disparar(controle)
     controle.ao_medir(0.77)
-    controle.ao_detectar()
+    _disparar(controle)
     assert len(execucoes) == 1
 
 
@@ -100,7 +109,7 @@ def test_falha_na_execucao_avisa_e_nao_derruba(monkeypatch):
     controle = at.ControleAcao(
         ACAO_VALIDA, threshold=0.80, executor=quebra, on_resultado=resultados.append,
     )
-    assert controle.ao_detectar() is True  # não levanta
+    assert _disparar(controle) is True  # não levanta
     assert resultados == [False]
 
 
@@ -219,7 +228,7 @@ def _contar_execucoes(acao_extra, aparicoes):
     )
     executou = []
     for _ in range(aparicoes):
-        executou.append(controle.ao_detectar())
+        executou.append(_disparar(controle))
         controle.ao_medir(0.10)  # sai da tela, pronto para a próxima aparição
     return executou, len(chamadas)
 
@@ -249,16 +258,71 @@ def test_intervalo_minimo_bloqueia_execucao_rapida(monkeypatch):
         {**ACAO_VALIDA, "tipo": "unica", "intervalo_minimo_s": 60}, threshold=0.8,
         executor=lambda passos: chamadas.append(passos),
     )
-    assert controle.ao_detectar() is True
+    assert _disparar(controle) is True
     controle.ao_medir(0.10)
     relogio["t"] += 30  # só 30 s depois
-    assert controle.ao_detectar() is False
+    assert _disparar(controle) is False
     controle.ao_medir(0.10)
     relogio["t"] += 31  # agora já se passaram 61 s
-    assert controle.ao_detectar() is True
+    assert _disparar(controle) is True
     assert len(chamadas) == 2
 
 
 def test_variacao_padrao_nao_muda_comportamento():
     executou, total = _contar_execucoes({}, 3)
     assert total == 3
+
+
+# ----------------------------------------------------------------------
+# Tempo de espera antes do clique e antes da mensagem
+# ----------------------------------------------------------------------
+
+def test_espera_antes_do_clique_atrasa_a_execucao():
+    marcas = []
+    controle = at.ControleAcao(
+        {**ACAO_VALIDA, "atraso_clique_s": 0.3, "atraso_mensagem_s": 0},
+        threshold=0.8,
+        executor=lambda passos: marcas.append((time.monotonic(), passos[0][0])),
+    )
+    inicio = time.monotonic()
+    controle.ao_detectar()
+    controle.aguardar(2)
+    assert marcas[0][1] == "clicar"
+    assert marcas[0][0] - inicio >= 0.25
+
+
+def test_espera_antes_da_mensagem_fica_entre_clique_e_mensagem():
+    tipos = []
+    controle = at.ControleAcao(
+        {**ACAO_VALIDA, "atraso_clique_s": 0, "atraso_mensagem_s": 0.2},
+        threshold=0.8,
+        executor=lambda passos: tipos.append(passos[0][0]),
+    )
+    inicio = time.monotonic()
+    _disparar(controle)
+    assert tipos == ["clicar", "digitar"]
+
+
+def test_cancelar_durante_a_espera_nao_executa_nada():
+    chamadas = []
+    controle = at.ControleAcao(
+        {**ACAO_VALIDA, "atraso_clique_s": 60},
+        threshold=0.8,
+        executor=lambda passos: chamadas.append(passos),
+    )
+    controle.ao_detectar()
+    controle.parar()
+    controle.aguardar(2)
+    assert chamadas == []
+    assert controle.ocupado is False
+
+
+def test_espera_padrao_zero_nao_muda_a_sequencia():
+    chamadas = []
+    controle = at.ControleAcao(
+        ACAO_VALIDA, threshold=0.8,
+        executor=lambda passos: chamadas.append(passos),
+    )
+    _disparar(controle)
+    assert chamadas[0][0] == ("clicar", 300, 900)
+    assert any(p[0] == "digitar" for p in chamadas[0])

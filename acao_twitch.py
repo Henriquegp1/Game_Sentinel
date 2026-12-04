@@ -78,14 +78,16 @@ def envios_periodicos(duracao_s: int, intervalo_s: int) -> int:
 class ControleAcao:
     """Decide quando executar a ação de um evento.
 
-    Tipo "unica": executa a sequência completa uma vez por aparição.
-    Tipo "periodica": clica no campo e depois envia a mensagem a cada
-    intervalo, durante a duração configurada. Roda em segundo plano e
-    pode ser cancelada com parar().
+    A sequência roda numa thread própria, para que as esperas não travem a
+    captura. Ordem: espera antes do clique, clique, espera antes da mensagem,
+    e então a mensagem (uma vez, ou repetida no modo periódico).
+
+    Tipo "unica": envia a mensagem uma vez.
+    Tipo "periodica": envia a mensagem a cada intervalo, durante a duração.
 
     Rearme: depois de um disparo, só dispara de novo quando a confiança
     cai abaixo de (limiar - 0,05), ou seja, quando a imagem sai da tela.
-    Enquanto uma execução periódica roda, novas detecções são ignoradas.
+    Enquanto a sequência roda, novas detecções são ignoradas.
     """
 
     def __init__(self, acao: dict, threshold: float, executor=None, on_resultado=None):
@@ -94,11 +96,11 @@ class ControleAcao:
         self._texto = acao["texto"]
         self._duracao = int(acao.get("duracao_s", 90))
         self._intervalo = int(acao.get("intervalo_s", 30))
-        if self._tipo == "unica":
-            self._passos = montar_passos(self._clique, self._texto)
-        else:
-            passos_clique(self._clique)
-            passos_mensagem(self._texto)
+        self._espera_clique = max(0.0, float(acao.get("atraso_clique_s", 0)))
+        self._espera_mensagem = max(0.0, float(acao.get("atraso_mensagem_s", 0)))
+        # Valida já na criação, para o erro aparecer antes de iniciar.
+        passos_clique(self._clique)
+        passos_mensagem(self._texto)
         self._limite_rearme = float(threshold) - MARGEM_REARME
         self._executor = executor or executar_passos
         self._on_resultado = on_resultado
@@ -121,7 +123,7 @@ class ControleAcao:
         return self._worker is not None and self._worker.is_alive()
 
     def ao_detectar(self) -> bool:
-        """Chamado quando o evento é detectado. Retorna True se executou."""
+        """Chamado quando a imagem aparece. Retorna True se começou."""
         if not self._armado or self.ocupado:
             return False
         self._armado = False
@@ -138,37 +140,44 @@ class ControleAcao:
             return False
         self._ultima_execucao = agora
 
-        if self._tipo == "unica":
-            self._executar_unica()
-        else:
-            self._parar.clear()
-            self._worker = threading.Thread(target=self._executar_periodica, daemon=True)
-            self._worker.start()
+        self._parar.clear()
+        self._worker = threading.Thread(target=self._sequencia, daemon=True)
+        self._worker.start()
         return True
 
-    def _executar_unica(self):
+    def aguardar(self, timeout=None) -> None:
+        """Espera a sequência atual terminar (útil em testes)."""
+        if self._worker is not None:
+            self._worker.join(timeout)
+
+    def _sequencia(self):
+        sucesso = False
         try:
-            self._executor(self._passos)
+            if self._espera_clique and self._parar.wait(self._espera_clique):
+                return  # cancelado durante a espera
+            if self._tipo == "unica":
+                if self._espera_mensagem:
+                    self._executor(passos_clique(self._clique))
+                    if self._parar.wait(self._espera_mensagem):
+                        return
+                    self._executor(passos_mensagem(self._texto))
+                else:
+                    # Sem espera entre clique e mensagem, a sequência vai numa chamada só.
+                    self._executor(montar_passos(self._clique, self._texto))
+            else:
+                self._executor(passos_clique(self._clique))
+                if self._espera_mensagem and self._parar.wait(self._espera_mensagem):
+                    return
+                total = envios_periodicos(self._duracao, self._intervalo)
+                for k in range(total):
+                    if self._parar.is_set():
+                        break
+                    self._executor(passos_mensagem(self._texto))
+                    if k < total - 1:
+                        self._parar.wait(self._intervalo)
             sucesso = True
         except Exception:
             logger.exception("Falha ao executar a ação do evento")
-            sucesso = False
-        self._avisar(sucesso)
-
-    def _executar_periodica(self):
-        try:
-            self._executor(passos_clique(self._clique))
-            total = envios_periodicos(self._duracao, self._intervalo)
-            for k in range(total):
-                if self._parar.is_set():
-                    break
-                self._executor(passos_mensagem(self._texto))
-                if k < total - 1:
-                    self._parar.wait(self._intervalo)
-            sucesso = True
-        except Exception:
-            logger.exception("Falha na ação periódica do evento")
-            sucesso = False
         self._avisar(sucesso)
 
     def _avisar(self, sucesso: bool):
@@ -184,7 +193,7 @@ class ControleAcao:
             self._armado = True
 
     def parar(self) -> None:
-        """Cancela uma execução periódica em andamento."""
+        """Cancela a sequência em andamento, inclusive as esperas."""
         self._parar.set()
 
 

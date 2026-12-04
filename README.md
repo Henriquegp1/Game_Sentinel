@@ -172,12 +172,21 @@ Eventos e modos:
   execuções (segundos)** define quanto tempo precisa passar desde a última
   execução. Com 600, o evento nunca executa de novo antes de 10 minutos. Com 0,
   não há limite de tempo. As duas regras valem juntas.
+- **Tempo de espera** (por evento): **Espera antes do clique** é quanto tempo
+  o evento espera depois que a imagem aparece. Ex.: 5 = clica 5 segundos depois.
+  **Espera antes da mensagem** é quanto tempo espera entre o clique e a primeira
+  mensagem. Ex.: 6 = envia a mensagem 6 segundos depois do clique. Os dois valem
+  para os dois modos, e 0 significa sem espera. Durante a espera, o evento não
+  roda outra vez, e parar a captura cancela a espera.
+- Crie outros eventos em **+ Novo evento**. Cada um precisa de imagem
+  calibrada antes de ser marcado como ativo.
 
 Regras de funcionamento:
 
 - A ação é executada na thread de detecção, sem passar pelo celular.
-- As áreas com barra de rolagem usam rolagem nativa (`rolagem.py`), com passo
-  moderado. Isso evita o rasgo de tela ao rolar rápido.
+- As áreas com barra de rolagem usam rolagem própria (`rolagem.py`), com passo
+  moderado e barra cinza fixa na borda direita. Isso evita o rasgo de tela ao
+  rolar rápido.
 - Com a ação ligada no evento, a tela principal esconde o bloco do celular
   (IP, QR Code e tokens), porque ele não é usado. O botão **Testar alarme**
   vira **Testar mensagem** e envia a mensagem salva na janela ativa. Iniciar
