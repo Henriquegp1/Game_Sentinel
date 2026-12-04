@@ -82,8 +82,26 @@ class TelaTwitchMixin:
             text_color=theme.TEXT_PRIMARY, font=theme.font_corpo_bold(13), corner_radius=8,
         ).pack(padx=16, pady=(8, 14))
 
-        # 3. Imagem do evento
-        card2 = self._acao_card(conteudo, "3. Imagem do evento")
+        # 3. Disparo: pela imagem, ou começa ao iniciar a captura
+        card_disparo = self._acao_card(conteudo, "3. Disparo")
+        self._acao_card_disparo = card_disparo
+        self._acao_var_usar_imagem = ctk.BooleanVar(value=True)
+        ctk.CTkCheckBox(
+            card_disparo, text="Disparar quando a imagem aparecer",
+            variable=self._acao_var_usar_imagem, command=self._acao_alternar_imagem,
+            font=theme.font_corpo_bold(13), text_color=theme.TEXT_PRIMARY,
+        ).pack(padx=16, anchor="w")
+        ctk.CTkLabel(
+            card_disparo,
+            text="Desligado: o evento começa sozinho quando você inicia a captura. "
+                 "Use para sequências de cliques que se repetem, sem depender de imagem.",
+            font=theme.font_corpo(11), text_color=theme.TEXT_MUTED,
+            wraplength=360, justify="left",
+        ).pack(padx=16, anchor="w", pady=(4, 14))
+
+        # 4. Imagem do evento
+        card2 = self._acao_card(conteudo, "4. Imagem do evento")
+        self._acao_card_imagem = card2
         self._acao_lbl_imagem = ctk.CTkLabel(
             card2, text="", font=theme.font_corpo(12), text_color=theme.TEXT_MUTED,
             wraplength=360, justify="left",
@@ -97,7 +115,7 @@ class TelaTwitchMixin:
         ).pack(padx=16, pady=(8, 14))
 
         # 4. Cliques
-        card3 = self._acao_card(conteudo, "4. Cliques")
+        card3 = self._acao_card(conteudo, "5. Cliques")
         self._acao_var_usar_cliques = ctk.BooleanVar(value=True)
         ctk.CTkCheckBox(
             card3, text="Executar cliques", variable=self._acao_var_usar_cliques,
@@ -124,7 +142,7 @@ class TelaTwitchMixin:
         ).pack(padx=16, anchor="w", pady=(0, 14))
 
         # 5. Mensagem
-        card4 = self._acao_card(conteudo, "5. Mensagem")
+        card4 = self._acao_card(conteudo, "6. Mensagem")
         self._acao_var_usar_msg = ctk.BooleanVar(value=True)
         ctk.CTkCheckBox(
             card4, text="Enviar mensagem", variable=self._acao_var_usar_msg,
@@ -145,7 +163,7 @@ class TelaTwitchMixin:
         ).pack(padx=16, pady=(0, 14), anchor="w")
 
         # 6. Quando detectar
-        card5 = self._acao_card(conteudo, "6. Quando detectar")
+        card5 = self._acao_card(conteudo, "7. Quando detectar")
         self._acao_var_tipo = ctk.StringVar(value="Uma vez")
         ctk.CTkOptionMenu(
             card5, variable=self._acao_var_tipo, values=["Uma vez", "Loop"], width=260,
@@ -198,14 +216,18 @@ class TelaTwitchMixin:
         ).pack(padx=16, anchor="w", pady=(2, 8))
         self._acao_var_a_cada = ctk.StringVar(value="1")
         self._acao_var_intervalo_min = ctk.StringVar(value="0")
+        self._acao_frame_a_cada = ctk.CTkFrame(card5, fg_color="transparent")
+        self._acao_frame_a_cada.pack(fill="x")
         self._acao_bloco_campo(
-            card5, "Executar a cada N aparições da imagem", self._acao_var_a_cada,
+            self._acao_frame_a_cada, "Executar a cada N aparições da imagem", self._acao_var_a_cada,
             "Quantas vezes a imagem precisa aparecer para o evento executar. "
             "1 = executa em toda aparição. 2 = executa só na 1ª, 3ª, 5ª... aparição. "
             "3 = executa na 1ª, 4ª, 7ª... As aparições que não executam continuam sendo contadas.",
         )
+        self._acao_frame_intervalo_min = ctk.CTkFrame(card5, fg_color="transparent")
+        self._acao_frame_intervalo_min.pack(fill="x")
         self._acao_bloco_campo(
-            card5, "Intervalo mínimo entre execuções (segundos)", self._acao_var_intervalo_min,
+            self._acao_frame_intervalo_min, "Intervalo mínimo entre execuções (segundos)", self._acao_var_intervalo_min,
             "Tempo mínimo desde a última execução para o evento executar de novo. "
             "Ex.: 600 = nunca executa outra vez antes de 10 minutos. 0 = sem limite de tempo.",
         )
@@ -216,7 +238,7 @@ class TelaTwitchMixin:
         ).pack(padx=16, pady=(12, 14))
 
         # 7. Tempo de espera
-        card6 = self._acao_card(conteudo, "7. Tempo de espera")
+        card6 = self._acao_card(conteudo, "8. Tempo de espera")
         ctk.CTkLabel(
             card6, text="Quanto tempo o evento espera depois que a imagem aparece. "
                         "Útil para dar tempo de uma variação ou de uma animação da tela.",
@@ -243,7 +265,7 @@ class TelaTwitchMixin:
         ).pack(padx=16, pady=(10, 14))
 
         # 8. Testar
-        card7 = self._acao_card(conteudo, "8. Testar")
+        card7 = self._acao_card(conteudo, "9. Testar")
         ctk.CTkButton(
             card7, text="Testar agora (envia em 3 s)", width=260, command=self._acao_testar,
             fg_color=theme.GRAY_BTN, hover_color=theme.GRAY_BTN_HOVER,
@@ -314,6 +336,7 @@ class TelaTwitchMixin:
             "cliques": bruta.get("cliques", []),
             "usar_cliques": bruta.get("usar_cliques", True),
             "usar_mensagem": bruta.get("usar_mensagem", True),
+            "usar_imagem": bruta.get("usar_imagem", True),
             "texto": bruta.get("texto") or padrao_texto,
         })
         acao.update({
@@ -349,7 +372,7 @@ class TelaTwitchMixin:
         self._acao_msg.configure(text=texto, text_color=cor or theme.YELLOW_ALERT)
 
     def _acao_aviso_reinicio(self):
-        if self._monitores_eventos:
+        if self._monitores_eventos or self._controles_eventos:
             self._acao_mostrar_msg("Pare e inicie a captura para aplicar a mudança.", theme.YELLOW_ALERT)
 
     # ------------------------------------------------------------------
@@ -370,6 +393,8 @@ class TelaTwitchMixin:
             )
 
         acao = self._acao_carregar()
+        self._acao_var_usar_imagem.set(acao["usar_imagem"])
+        self._aplicar_visibilidade_imagem()
         self._acao_var_usar_cliques.set(acao["usar_cliques"])
         self._acao_var_usar_msg.set(acao["usar_mensagem"])
         self._acao_var_texto.set(acao["texto"])
@@ -579,7 +604,7 @@ class TelaTwitchMixin:
             self._aplicar_modo_acao()
             self._acao_aviso_reinicio()
             return
-        if not calibracao.existe_calibracao_salva(self._perfil_ativo, nome):
+        if acao["usar_imagem"] and not calibracao.existe_calibracao_salva(self._perfil_ativo, nome):
             var.set(False)
             self._acao_mostrar_msg(f"Calibre a imagem de \"{nome}\" antes de ativá-lo.", theme.RED_DANGER)
             return
@@ -604,6 +629,32 @@ class TelaTwitchMixin:
         acao["usar_cliques"] = bool(self._acao_var_usar_cliques.get())
         self._acao_salvar(acao)
         self._acao_reconstruir_cliques()
+        self._acao_aviso_reinicio()
+
+    def _aplicar_visibilidade_imagem(self):
+        """Com disparo pela imagem, mostra a imagem e 'Executar a cada N'.
+        Sem imagem, oculta os dois: o evento começa ao iniciar a captura."""
+        if self._acao_var_usar_imagem.get():
+            self._acao_card_imagem.pack(fill="x", pady=(0, 12), after=self._acao_card_disparo_ref())
+            self._acao_frame_a_cada.pack(fill="x", before=self._acao_frame_intervalo_min)
+        else:
+            self._acao_card_imagem.pack_forget()
+            self._acao_frame_a_cada.pack_forget()
+
+    def _acao_card_disparo_ref(self):
+        return self._acao_card_disparo
+
+    def _acao_alternar_imagem(self):
+        acao = self._acao_carregar()
+        acao["usar_imagem"] = bool(self._acao_var_usar_imagem.get())
+        self._acao_salvar(acao)
+        self._aplicar_visibilidade_imagem()
+        if acao["usar_imagem"]:
+            self._acao_mostrar_msg("O evento dispara quando a imagem aparecer.", theme.GREEN_OK)
+        else:
+            self._acao_mostrar_msg(
+                "O evento começa sozinho quando você iniciar a captura.", theme.GREEN_OK,
+            )
         self._acao_aviso_reinicio()
 
     def _acao_alternar_mensagem(self):
@@ -689,8 +740,9 @@ class TelaTwitchMixin:
     def _acao_salvar_modo(self):
         loop = self._acao_var_tipo.get() == "Loop"
         acao = self._acao_carregar()
+        usa_imagem = bool(acao["usar_imagem"])
         try:
-            a_cada = int(self._acao_var_a_cada.get())
+            a_cada = int(self._acao_var_a_cada.get()) if usa_imagem else acao["a_cada_n"]
             intervalo_min = int(self._acao_var_intervalo_min.get())
             if loop:
                 repeticoes = int(self._acao_var_repeticoes.get())

@@ -46,6 +46,8 @@ def normalizar_acao(acao):
     n.setdefault("intervalo_loop", 1)
     n.setdefault("unidade_loop", "minutos")
     n.setdefault("repeticoes", 1)
+    # Sem imagem, o evento começa sozinho quando a captura é iniciada.
+    n.setdefault("usar_imagem", True)
     return n
 
 

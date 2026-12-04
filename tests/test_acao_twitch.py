@@ -462,3 +462,24 @@ def test_loop_so_com_cliques_e_valido_sem_mensagem():
     _disparar(controle)
     assert all(p[0] != "digitar" for c in chamadas for p in c)
     assert len(chamadas) == 2
+
+
+def test_usar_imagem_padrao_e_ligado():
+    assert at.normalizar_acao({"ativa": True, "cliques": [[1, 1]]})["usar_imagem"] is True
+    assert at.normalizar_acao({"ativa": True, "cliques": [[1, 1]], "usar_imagem": False})["usar_imagem"] is False
+
+
+def test_loop_sem_imagem_ainda_repete_e_respeita_repeticoes():
+    chamadas = []
+    controle = at.ControleAcao(
+        {"ativa": True, "cliques": [[1, 1], [2, 2], [3, 3]], "usar_cliques": True,
+         "usar_mensagem": False, "texto": "", "usar_imagem": False, "tipo": "loop",
+         "repeticoes": 1, "intervalo_loop": 40, "unidade_loop": "minutos"},
+        threshold=0.8, executor=lambda passos: chamadas.append(passos),
+    )
+    controle._intervalo_loop = 0.01
+    controle.ao_detectar()  # é o que o iniciar() faz para eventos sem imagem
+    controle.aguardar(2)
+    # 1 execução inicial + 1 repetição, cada uma com os 3 cliques
+    assert len([c for c in chamadas if c and c[0][0] == "clicar"]) == 2
+    assert [p[1:3] for p in chamadas[0] if p[0] == "clicar"] == [(1, 1), (2, 2), (3, 3)]

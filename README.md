@@ -189,6 +189,11 @@ Eventos e modos:
   mensagem. Ex.: 6 = envia a mensagem 6 segundos depois do clique. Os dois valem
   para os dois modos, e 0 significa sem espera. Durante a espera, o evento não
   roda outra vez, e parar a captura cancela a espera.
+- **Disparo** (por evento): a caixa **Disparar quando a imagem aparecer** define
+  quando o evento começa. Ligada (padrão), ele espera a imagem. Desligada, ele
+  começa sozinho quando você inicia a captura. Nesse caso, a imagem e a opção
+  **Executar a cada N** somem. Ex.: clicar em 3 pontos ao iniciar e repetir
+  a cada 40 minutos, sem imagem nenhuma.
 - Crie outros eventos em **+ Novo evento**. Cada um precisa de imagem
   calibrada antes de ser marcado como ativo.
 - **Ordem e exclusão:** use **↑** e **↓** ao lado de cada evento para mudar a
