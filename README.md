@@ -166,16 +166,18 @@ Eventos e modos:
 - Herança: um evento sem ponto de clique próprio usa o do primeiro evento.
   Imagem e mensagem nunca são herdadas. A mensagem padrão é `!abrir` no
   primeiro evento e `!atacar` nos demais.
-- **Variação** (por evento): em **A cada N disparos**, 1 executa em toda
-  aparição, 2 executa em cada segunda aparição, e assim por diante. Em
-  **Intervalo mínimo (s)**, a ação espera esse tempo desde a última execução
-  antes de executar de novo. As duas regras valem juntas.
-- Crie outros eventos em **+ Novo evento**. Cada um precisa de imagem
-  calibrada antes de ser marcado como ativo.
+- **Variação** (por evento): **Executar a cada N aparições da imagem** define
+  quantas aparições são necessárias para executar. 1 executa em toda aparição,
+  2 executa só na 1ª, 3ª, 5ª... (uma sim, uma não). **Intervalo mínimo entre
+  execuções (segundos)** define quanto tempo precisa passar desde a última
+  execução. Com 600, o evento nunca executa de novo antes de 10 minutos. Com 0,
+  não há limite de tempo. As duas regras valem juntas.
 
 Regras de funcionamento:
 
 - A ação é executada na thread de detecção, sem passar pelo celular.
+- As áreas com barra de rolagem usam rolagem nativa (`rolagem.py`), com passo
+  moderado. Isso evita o rasgo de tela ao rolar rápido.
 - Com a ação ligada no evento, a tela principal esconde o bloco do celular
   (IP, QR Code e tokens), porque ele não é usado. O botão **Testar alarme**
   vira **Testar mensagem** e envia a mensagem salva na janela ativa. Iniciar

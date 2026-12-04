@@ -18,6 +18,7 @@ import json
 
 import acao_twitch
 import auth
+import rolagem
 import calibracao
 import eventos
 import notificacoes
@@ -154,9 +155,7 @@ class App(TelaTwitchMixin, ctk.CTk):
         self._construir_tela_preview_calibracao(self.tela_preview_calibracao)
         self._construir_tela_twitch(self.tela_twitch)
 
-        self.bind_all("<MouseWheel>", self._rolar_tela_configuracoes)
-        self.bind_all("<Button-4>", lambda event: self._rolar_tela_configuracoes(event, multiplicador=4))
-        self.bind_all("<Button-5>", lambda event: self._rolar_tela_configuracoes(event, multiplicador=4))
+        rolagem.instalar(self)
 
         self.protocol("WM_DELETE_WINDOW", self._ao_fechar)
         self._construir_tela_inicial(self.tela_inicial)
@@ -1112,18 +1111,6 @@ class App(TelaTwitchMixin, ctk.CTk):
         ctk_img = ctk.CTkImage(light_image=img, dark_image=img, size=(200, 200))
         self.label_qr.configure(image=ctk_img, text="")
 
-    def _rolar_tela_configuracoes(self, event, multiplicador: int = 20):
-        if not self.tela_configuracoes.winfo_ismapped() or self._scroll_configuracoes is None:
-            return "break"
-        canvas = getattr(self._scroll_configuracoes, "_parent_canvas", None)
-        if canvas is None:
-            return "break"
-        delta = int(-event.delta / 120) if hasattr(event, "delta") else 0
-        if delta == 0:
-            return "break"
-        canvas.yview_scroll(delta * multiplicador, "units")
-        return "break"
-
     def _aplicar_estado_qr(self):
         if self._informacoes_sensiveis_ocultas:
             if self.frame_qr_moldura.winfo_manager():
@@ -1224,9 +1211,10 @@ class App(TelaTwitchMixin, ctk.CTk):
             ao_voltar=lambda: self._mostrar_tela(self.tela_principal),
         )
 
-        conteudo = ctk.CTkScrollableFrame(tela, fg_color=theme.BG_APP, corner_radius=0)
+        conteudo = rolagem.area_rolavel(
+            tela, theme.BG_APP, fill="both", expand=True, padx=0, pady=(0, 16),
+        )
         self._scroll_configuracoes = conteudo
-        conteudo.pack(fill="both", expand=True, padx=0, pady=(0, 16))
 
         card_perfil = ctk.CTkFrame(
             conteudo, fg_color=theme.BG_CARD, corner_radius=14,
@@ -1540,10 +1528,9 @@ class App(TelaTwitchMixin, ctk.CTk):
         self._label_diag_rodando.pack(pady=(0, 16))
 
         # Frame de rolagem para comportar todo o conteúdo expandido
-        frame_scroll = ctk.CTkScrollableFrame(
-            tela, fg_color="transparent", corner_radius=0,
+        frame_scroll = rolagem.area_rolavel(
+            tela, theme.BG_APP, padx=24, fill="both", expand=True, pady=(0, 16),
         )
-        frame_scroll.pack(padx=24, fill="both", expand=True, pady=(0, 16))
 
         # --- SEÇÃO: STATUS DA CONEXÃO ---
         frame_resultados = ctk.CTkFrame(
@@ -2395,12 +2382,9 @@ class App(TelaTwitchMixin, ctk.CTk):
         # Sem isso, a cada evento novo a tela cresceria e a janela
         # (que recalcula altura a cada troca de tela) ficaria maior
         # sem limite numa sessão longa.
-        self._frame_historico_lista = ctk.CTkScrollableFrame(
-            tela, fg_color=theme.BG_CARD, corner_radius=14,
-            border_width=1, border_color=theme.BORDER_CARD,
-            height=320,
+        self._frame_historico_lista = rolagem.area_rolavel(
+            tela, theme.BG_CARD, height=320, padx=24, pady=(0, 16), fill="x",
         )
-        self._frame_historico_lista.pack(padx=24, pady=(0, 16), fill="x")
 
         ctk.CTkButton(
             tela, text="Limpar histórico", command=self._limpar_historico, width=200,

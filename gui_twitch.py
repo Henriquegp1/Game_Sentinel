@@ -19,6 +19,7 @@ import customtkinter as ctk
 import acao_twitch as at
 import calibracao
 import perfis
+import rolagem
 import theme
 
 SEGUNDOS_CONTAGEM = 3
@@ -41,12 +42,13 @@ class TelaTwitchMixin:
             ao_voltar=lambda: self._mostrar_tela(self.tela_configuracoes),
         )
 
-        conteudo = ctk.CTkScrollableFrame(tela, fg_color=theme.BG_APP, corner_radius=0)
-        conteudo.pack(fill="both", expand=True, padx=20, pady=(0, 16))
+        conteudo = rolagem.area_rolavel(
+            tela, theme.BG_APP, fill="both", expand=True, padx=20, pady=(0, 16),
+        )
 
         self._acao_lbl_contexto = ctk.CTkLabel(
             conteudo, text="", font=theme.font_corpo_bold(13),
-            text_color=theme.TEXT_PRIMARY, wraplength=420, justify="left",
+            text_color=theme.TEXT_PRIMARY, wraplength=360, justify="left",
         )
         self._acao_lbl_contexto.pack(anchor="w", pady=(4, 12))
 
@@ -56,7 +58,7 @@ class TelaTwitchMixin:
             card0,
             text="Marque \"ativo\" nos eventos que devem rodar. Cada um usa a própria imagem.",
             font=theme.font_corpo(11), text_color=theme.TEXT_MUTED,
-            wraplength=420, justify="left",
+            wraplength=360, justify="left",
         ).pack(padx=16, anchor="w")
         self._acao_lista = ctk.CTkFrame(card0, fg_color="transparent")
         self._acao_lista.pack(padx=16, pady=(8, 4), fill="x")
@@ -78,7 +80,7 @@ class TelaTwitchMixin:
             card1,
             text="A imagem é calibrada na tela de Calibração. Ela não é herdada.",
             font=theme.font_corpo(11), text_color=theme.TEXT_MUTED,
-            wraplength=420, justify="left",
+            wraplength=360, justify="left",
         ).pack(padx=16, anchor="w", pady=(2, 0))
         ctk.CTkButton(
             card1, text="Abrir calibração", width=260,
@@ -94,7 +96,7 @@ class TelaTwitchMixin:
         card2 = self._acao_card(conteudo, "3. Onde clicar")
         self._acao_lbl_clique = ctk.CTkLabel(
             card2, text="", font=theme.font_corpo(12), text_color=theme.TEXT_MUTED,
-            wraplength=420, justify="left",
+            wraplength=360, justify="left",
         )
         self._acao_lbl_clique.pack(padx=16, anchor="w")
         ctk.CTkButton(
@@ -124,63 +126,75 @@ class TelaTwitchMixin:
             font=theme.font_corpo(11), text_color=theme.TEXT_MUTED,
         ).pack(padx=16, pady=(0, 14), anchor="w")
 
-        # 5. Modo de execução
+        # 5. Quando detectar
         card4 = self._acao_card(conteudo, "5. Quando detectar")
         self._acao_var_tipo = ctk.StringVar(value="Uma vez")
+        ctk.CTkLabel(
+            card4, text="Como o evento executa", font=theme.font_corpo_bold(12),
+            text_color=theme.TEXT_PRIMARY,
+        ).pack(padx=16, anchor="w")
         ctk.CTkOptionMenu(
             card4, variable=self._acao_var_tipo, values=["Uma vez", "Periódica"],
-            width=260, fg_color=theme.BG_APP, button_color=theme.GRAY_BTN,
+            width=260, command=lambda _: self._acao_atualizar_descricao_tipo(),
+            fg_color=theme.BG_APP, button_color=theme.GRAY_BTN,
             button_hover_color=theme.GRAY_BTN_HOVER, text_color=theme.TEXT_PRIMARY,
             font=theme.font_corpo(13),
-        ).pack(padx=16, anchor="w")
-        ctk.CTkLabel(
-            card4,
-            text="Uma vez: clica e envia a mensagem.\nPeriódica: clica e depois envia a "
-                 "mensagem a cada intervalo, até acabar a duração.",
-            font=theme.font_corpo(11), text_color=theme.TEXT_MUTED,
-            wraplength=420, justify="left",
-        ).pack(padx=16, anchor="w", pady=(4, 8))
+        ).pack(padx=16, anchor="w", pady=(4, 4))
+        self._acao_lbl_tipo = ctk.CTkLabel(
+            card4, text="", font=theme.font_corpo(11), text_color=theme.TEXT_MUTED,
+            wraplength=360, justify="left",
+        )
+        self._acao_lbl_tipo.pack(padx=16, anchor="w", pady=(0, 10))
 
-        linha_tempos = ctk.CTkFrame(card4, fg_color="transparent")
-        linha_tempos.pack(padx=16, anchor="w")
-        ctk.CTkLabel(linha_tempos, text="Duração (s)", font=theme.font_corpo(12),
-                     text_color=theme.TEXT_PRIMARY).grid(row=0, column=0, sticky="w")
-        ctk.CTkLabel(linha_tempos, text="Intervalo (s)", font=theme.font_corpo(12),
-                     text_color=theme.TEXT_PRIMARY).grid(row=0, column=1, sticky="w", padx=(12, 0))
         self._acao_var_duracao = ctk.StringVar(value=str(DURACAO_PADRAO))
         self._acao_var_intervalo = ctk.StringVar(value=str(INTERVALO_PADRAO))
-        ctk.CTkEntry(linha_tempos, textvariable=self._acao_var_duracao, width=110).grid(row=1, column=0, pady=(4, 0))
-        ctk.CTkEntry(linha_tempos, textvariable=self._acao_var_intervalo, width=110).grid(row=1, column=1, padx=(12, 0), pady=(4, 0))
+        self._acao_frame_periodica = ctk.CTkFrame(card4, fg_color="transparent")
+        self._acao_bloco_campo(
+            self._acao_frame_periodica, "Duração (segundos)", self._acao_var_duracao,
+            "Por quanto tempo as mensagens continuam depois do clique. "
+            "Ex.: 90 = 1 minuto e 30 segundos.",
+        )
+        self._acao_bloco_campo(
+            self._acao_frame_periodica, "Intervalo (segundos)", self._acao_var_intervalo,
+            "De quantos em quantos segundos a mensagem é enviada. "
+            "Ex.: 30 = uma mensagem a cada 30 segundos. Com duração 90 e intervalo 30, "
+            "as mensagens saem em 0, 30, 60 e 90 segundos.",
+        )
 
         ctk.CTkLabel(
             card4, text="Variação", font=theme.font_corpo_bold(12),
             text_color=theme.TEXT_PRIMARY,
-        ).pack(padx=16, anchor="w", pady=(10, 2))
-        linha_variacao = ctk.CTkFrame(card4, fg_color="transparent")
-        linha_variacao.pack(padx=16, anchor="w")
-        ctk.CTkLabel(linha_variacao, text="A cada N disparos", font=theme.font_corpo(12),
-                     text_color=theme.TEXT_PRIMARY).grid(row=0, column=0, sticky="w")
-        ctk.CTkLabel(linha_variacao, text="Intervalo mínimo (s)", font=theme.font_corpo(12),
-                     text_color=theme.TEXT_PRIMARY).grid(row=0, column=1, sticky="w", padx=(12, 0))
-        self._acao_var_a_cada = ctk.StringVar(value="1")
-        self._acao_var_intervalo_min = ctk.StringVar(value="0")
-        ctk.CTkEntry(linha_variacao, textvariable=self._acao_var_a_cada, width=110).grid(row=1, column=0, pady=(4, 0))
-        ctk.CTkEntry(linha_variacao, textvariable=self._acao_var_intervalo_min, width=110).grid(row=1, column=1, padx=(12, 0), pady=(4, 0))
+        ).pack(padx=16, anchor="w", pady=(12, 0))
         ctk.CTkLabel(
             card4,
-            text="A cada N disparos: 1 executa em toda aparição, 2 executa em cada segunda.\n"
-                 "Intervalo mínimo: tempo que precisa passar desde a última execução.",
+            text="Controla quando o evento executa, mesmo que a imagem apareça várias vezes.",
             font=theme.font_corpo(11), text_color=theme.TEXT_MUTED,
-            wraplength=420, justify="left",
-        ).pack(padx=16, anchor="w", pady=(4, 0))
+            wraplength=360, justify="left",
+        ).pack(padx=16, anchor="w", pady=(2, 8))
+
+        self._acao_var_a_cada = ctk.StringVar(value="1")
+        self._acao_var_intervalo_min = ctk.StringVar(value="0")
+        self._acao_bloco_campo(
+            card4, "Executar a cada N aparições da imagem", self._acao_var_a_cada,
+            "Quantas vezes a imagem precisa aparecer para o evento executar. "
+            "1 = executa em toda aparição. 2 = executa só na 1ª, 3ª, 5ª... aparição "
+            "(uma sim, uma não). 3 = executa na 1ª, 4ª, 7ª... aparição. "
+            "As aparições que não executam continuam sendo contadas.",
+        )
+        self._acao_bloco_campo(
+            card4, "Intervalo mínimo entre execuções (segundos)", self._acao_var_intervalo_min,
+            "Tempo mínimo que precisa passar desde a última execução para o evento "
+            "executar de novo. Ex.: 600 = nunca executa outra vez antes de 10 minutos. "
+            "0 = sem limite de tempo. As aparições dentro desse tempo são ignoradas.",
+        )
 
         ctk.CTkButton(
-            card4, text="Salvar modo", width=260,
+            card4, text="Salvar modo e variação", width=260,
             command=self._acao_salvar_modo,
             fg_color=theme.GRAY_BTN, hover_color=theme.GRAY_BTN_HOVER,
             text_color=theme.TEXT_PRIMARY, font=theme.font_corpo_bold(13),
             corner_radius=8,
-        ).pack(padx=16, pady=(10, 14))
+        ).pack(padx=16, pady=(12, 14))
 
         # 6. Teste
         card5 = self._acao_card(conteudo, "6. Testar")
@@ -193,20 +207,45 @@ class TelaTwitchMixin:
         ).pack(padx=16, pady=(0, 6))
         ctk.CTkLabel(
             card5,
-            text="O teste envia uma vez, na janela ativa após a contagem. "
-                 "Deixe a janela de destino em primeiro plano antes.",
+            text="Envia uma vez, depois da contagem, na janela que estiver ativa. "
+                 "Deixe a janela de destino em primeiro plano.",
             font=theme.font_corpo(11), text_color=theme.TEXT_MUTED,
-            wraplength=420, justify="left",
+            wraplength=360, justify="left",
         ).pack(padx=16, pady=(0, 14), anchor="w")
 
         self._acao_msg = ctk.CTkLabel(
             conteudo, text="", font=theme.font_corpo_bold(12),
-            text_color=theme.YELLOW_ALERT, wraplength=420, justify="left",
+            text_color=theme.YELLOW_ALERT, wraplength=360, justify="left",
         )
         self._acao_msg.pack(anchor="w", pady=(12, 0))
 
         # Reavalia o modo depois que a janela principal estiver montada.
         self.after(600, self._aplicar_modo_acao)
+
+    def _acao_bloco_campo(self, parent, titulo, variavel, explicacao):
+        """Título, caixa de texto e explicação, empilhados."""
+        ctk.CTkLabel(
+            parent, text=titulo, font=theme.font_corpo_bold(12),
+            text_color=theme.TEXT_PRIMARY,
+        ).pack(padx=16, anchor="w", pady=(6, 2))
+        ctk.CTkEntry(parent, textvariable=variavel, width=260).pack(padx=16, anchor="w")
+        ctk.CTkLabel(
+            parent, text=explicacao, font=theme.font_corpo(11),
+            text_color=theme.TEXT_MUTED, wraplength=360, justify="left",
+        ).pack(padx=16, anchor="w", pady=(2, 4))
+
+    def _acao_atualizar_descricao_tipo(self):
+        periodica = self._acao_var_tipo.get() == "Periódica"
+        if periodica:
+            texto = ("Periódica: quando a imagem aparece, o app clica no ponto uma vez e "
+                     "depois envia a mensagem repetidamente, a cada intervalo, até a "
+                     "duração terminar.")
+            self._acao_frame_periodica.pack(anchor="w", after=self._acao_lbl_tipo)
+        else:
+            texto = ("Uma vez: quando a imagem aparece, o app clica no ponto e envia a "
+                     "mensagem uma única vez.")
+            self._acao_frame_periodica.pack_forget()
+        self._acao_lbl_tipo.configure(text=texto)
 
     def _acao_card(self, parent, titulo):
         card = ctk.CTkFrame(
@@ -289,6 +328,7 @@ class TelaTwitchMixin:
         acao = self._acao_carregar()
         self._acao_var_texto.set(acao["texto"])
         self._acao_var_tipo.set("Periódica" if acao["tipo"] == "periodica" else "Uma vez")
+        self._acao_atualizar_descricao_tipo()
         self._acao_var_duracao.set(str(acao["duracao_s"]))
         self._acao_var_intervalo.set(str(acao["intervalo_s"]))
         self._acao_var_a_cada.set(str(acao["a_cada_n"]))
@@ -428,37 +468,42 @@ class TelaTwitchMixin:
         self._acao_aviso_reinicio()
 
     def _acao_salvar_modo(self):
+        periodica = self._acao_var_tipo.get() == "Periódica"
+        acao = self._acao_carregar()
         try:
-            duracao = int(self._acao_var_duracao.get())
-            intervalo = int(self._acao_var_intervalo.get())
             a_cada = int(self._acao_var_a_cada.get())
             intervalo_min = int(self._acao_var_intervalo_min.get())
+            if periodica:
+                duracao = int(self._acao_var_duracao.get())
+                intervalo = int(self._acao_var_intervalo.get())
         except ValueError:
-            self._acao_mostrar_msg("Os campos de tempo e variação devem ser números inteiros.", theme.RED_DANGER)
+            self._acao_mostrar_msg("Use apenas números inteiros nos campos de tempo e variação.", theme.RED_DANGER)
             return
         if a_cada < 1:
-            self._acao_mostrar_msg("\"A cada N disparos\" deve ser 1 ou mais.", theme.RED_DANGER)
+            self._acao_mostrar_msg("\"Executar a cada N aparições\" deve ser 1 ou mais.", theme.RED_DANGER)
             return
         if intervalo_min < 0:
             self._acao_mostrar_msg("O intervalo mínimo não pode ser negativo.", theme.RED_DANGER)
             return
-        if intervalo < 1:
-            self._acao_mostrar_msg("O intervalo deve ser de pelo menos 1 segundo.", theme.RED_DANGER)
-            return
-        if duracao < 0:
-            self._acao_mostrar_msg("A duração não pode ser negativa.", theme.RED_DANGER)
-            return
-        acao = self._acao_carregar()
-        acao["tipo"] = "periodica" if self._acao_var_tipo.get() == "Periódica" else "unica"
-        acao["duracao_s"] = duracao
-        acao["intervalo_s"] = intervalo
+        if periodica:
+            if intervalo < 1:
+                self._acao_mostrar_msg("O intervalo deve ser de pelo menos 1 segundo.", theme.RED_DANGER)
+                return
+            if duracao < 0:
+                self._acao_mostrar_msg("A duração não pode ser negativa.", theme.RED_DANGER)
+                return
+            acao["duracao_s"] = duracao
+            acao["intervalo_s"] = intervalo
+
+        acao["tipo"] = "periodica" if periodica else "unica"
         acao["a_cada_n"] = a_cada
         acao["intervalo_minimo_s"] = intervalo_min
         self._acao_salvar(acao)
-        if acao["tipo"] == "periodica":
-            envios = at.envios_periodicos(duracao, intervalo)
+
+        if periodica:
+            envios = at.envios_periodicos(acao["duracao_s"], acao["intervalo_s"])
             self._acao_mostrar_msg(
-                f"Periódica salva: {envios} envios em {duracao} s.", theme.GREEN_OK,
+                f"Periódica salva: {envios} envios em {acao['duracao_s']} s.", theme.GREEN_OK,
             )
         else:
             self._acao_mostrar_msg("Modo \"Uma vez\" salvo.", theme.GREEN_OK)
