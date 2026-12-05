@@ -14,6 +14,7 @@
 import ctypes
 import logging
 import os
+import re
 import threading
 import time
 
@@ -22,6 +23,14 @@ logger = logging.getLogger("game_sentinel.acao")
 ESPERA_APOS_CLIQUE = 0.25
 ESPERA_ANTES_ENTER = 0.10
 MARGEM_REARME = 0.05
+
+# Leitura de código na tela (OCR).
+TEMPO_LIMITE_LEITURA_PADRAO = 3.0
+INTERVALO_LEITURA = 0.3
+
+# Trava do envio: clique e digitação de um lote acontecem sem que outro
+# evento intercale teclas ou cliques na mesma janela.
+_TRAVA_ENTRADA = threading.Lock()
 
 
 # ----------------------------------------------------------------------
@@ -48,6 +57,11 @@ def normalizar_acao(acao):
     n.setdefault("repeticoes", 1)
     # Sem imagem, o evento começa sozinho quando a captura é iniciada.
     n.setdefault("usar_imagem", True)
+    # Leitura de texto: a mensagem recebe o trecho lido da região marcada.
+    n.setdefault("ler_texto", False)
+    n.setdefault("regiao_texto", None)
+    n.setdefault("posicao_leitura", 1)
+    n.setdefault("tempo_limite_leitura_s", TEMPO_LIMITE_LEITURA_PADRAO)
     return n
 
 
@@ -102,6 +116,194 @@ def passos_mensagem(texto: str) -> list:
     return [("digitar", texto), ("esperar", ESPERA_ANTES_ENTER), ("enter",)]
 
 
+def montar_mensagem(texto: str, leitura: str) -> str:
+    """Põe o trecho lido na mensagem.
+
+    Com {leitura} no texto, o trecho entra no lugar dele. Sem isso, o trecho
+    vai depois do texto, separado por espaço: "!abrir" + "BDE" -> "!abrir BDE".
+    """
+    if "{leitura}" in texto:
+        return texto.replace("{leitura}", leitura)
+    return f"{texto.rstrip()} {leitura}"
+
+
+# ----------------------------------------------------------------------
+# Leitura de código na tela
+#
+# Regra: na dúvida, descarta. O código tem 3 ou 4 caracteres, só letras
+# maiúsculas (A-Z) e números (0-9). Figuras e símbolos são ignorados. Qualquer
+# outro texto que não seja código válido, ou que o OCR leia com pouca
+# confiança, invalida a leitura inteira. Descartar só um trecho seria pior:
+# os outros mudariam de posição e o código errado seria enviado.
+# ----------------------------------------------------------------------
+
+CODIGO_REGEX = re.compile(r"[A-Z0-9]{3,4}")
+PONTUACAO_BORDA = " .,;:!?'\"()[]{}-_"
+LIMIAR_CONFIANCA_LEITURA = 0.95
+LIMIAR_CONFIANCA_CONFUSAO = 0.98
+
+# Lista de atenção: caracteres que o OCR costuma trocar entre si em fontes de
+# jogo. Código com qualquer um deles precisa de confiança maior
+# (LIMIAR_CONFIANCA_CONFUSAO). Ao lado, as trocas mais prováveis.
+CARACTERES_CONFUSOS = {
+    "0": "O, D, Q",
+    "O": "0, D, Q, C",
+    "D": "0, O",
+    "Q": "0, O",
+    "1": "I, L, 7",
+    "I": "1, L",
+    "L": "1, I",
+    "2": "Z",
+    "Z": "2",
+    "5": "S",
+    "S": "5",
+    "6": "G",
+    "G": "6, C",
+    "8": "B",
+    "B": "8, R",
+    "C": "G, O",
+    "U": "V",
+    "V": "U, Y",
+    "M": "N, W",
+    "N": "M, H",
+    "H": "N",
+    "E": "F",
+    "F": "E",
+    "R": "P, B",
+    "P": "R",
+    "W": "M, V",
+}
+
+
+def tem_caractere_confuso(codigo: str) -> bool:
+    return any(c in CARACTERES_CONFUSOS for c in codigo)
+
+
+def interpretar_leitura(itens, posicao: int):
+    """Escolhe o código pedido entre os lidos, ou devolve None se houver dúvida.
+
+    itens: lista de (texto, confiança), na ordem de leitura.
+    Textos sem letra nem número (figuras, traços, ícones) são ignorados.
+    Qualquer outro texto que não seja código válido, ou com confiança abaixo
+    do limiar, invalida a leitura inteira.
+    """
+    if posicao == 0:
+        raise ValueError("posicao_leitura não pode ser 0")
+    codigos = []
+    for texto, confianca in itens:
+        limpo = (texto or "").strip(PONTUACAO_BORDA)
+        if not any(c.isalnum() for c in limpo):
+            continue  # figura ou símbolo
+        if not CODIGO_REGEX.fullmatch(limpo):
+            return None  # texto com cara de código que não é código válido
+        minimo = (LIMIAR_CONFIANCA_CONFUSAO if tem_caractere_confuso(limpo)
+                  else LIMIAR_CONFIANCA_LEITURA)
+        if float(confianca) < minimo:
+            return None  # dúvida: não adivinha
+        codigos.append(limpo)
+    indice = posicao - 1 if posicao > 0 else posicao
+    try:
+        return codigos[indice]
+    except IndexError:
+        return None
+
+
+
+def ler_texto_na_tela(regiao, posicao, tempo_limite, parar,
+                      ocr=None, capturar=None):
+    """Lê a região até a leitura ser clara, ou até o tempo acabar.
+
+    Tenta de novo a cada INTERVALO_LEITURA. Devolve None se o tempo acabar ou
+    se a ação for cancelada.
+    """
+    ocr = ocr or _ocr_padrao
+    capturar = capturar or _capturar_regiao
+    prazo = time.monotonic() + max(0.0, float(tempo_limite))
+    while True:
+        leitura = interpretar_leitura(ocr(capturar(regiao)), posicao)
+        if leitura:
+            return leitura
+        if time.monotonic() >= prazo or parar.wait(INTERVALO_LEITURA):
+            return None
+
+
+_ocr_engine = None
+_TRAVA_OCR = threading.Lock()
+
+
+def _ocr_padrao(imagem) -> list:
+    """OCR com RapidOCR. Devolve (texto, confiança) na ordem de leitura."""
+    global _ocr_engine
+    with _TRAVA_OCR:
+        if _ocr_engine is None:
+            from rapidocr_onnxruntime import RapidOCR
+            _ocr_engine = RapidOCR()
+        resultado, _ = _ocr_engine(imagem)
+    if not resultado:
+        return []
+    return _ordenar_leitura(resultado)
+
+
+def _ordenar_leitura(resultado) -> list:
+    """Põe os textos em ordem de leitura: linha de cima para baixo, esquerda para direita.
+
+    Textos cujo centro vertical cai dentro de metade da altura de uma linha
+    entram nessa linha.
+    """
+    itens = []
+    for caixa, texto, confianca in resultado:
+        ys = [p[1] for p in caixa]
+        xs = [p[0] for p in caixa]
+        itens.append((sum(ys) / len(ys), min(xs), max(ys) - min(ys), texto, float(confianca)))
+    linhas = []
+    for y, x, altura, texto, confianca in sorted(itens):
+        if linhas and abs(y - linhas[-1]["y"]) < linhas[-1]["altura"] / 2:
+            linhas[-1]["itens"].append((x, texto, confianca))
+        else:
+            linhas.append({"y": y, "altura": altura or 1, "itens": [(x, texto, confianca)]})
+    return [(t, c) for linha in linhas for _, t, c in sorted(linha["itens"])]
+
+
+def regioes_se_sobrepoem(a: dict, b: dict) -> bool:
+    return (
+        a["left"] < b["left"] + b["width"] and b["left"] < a["left"] + a["width"]
+        and a["top"] < b["top"] + b["height"] and b["top"] < a["top"] + a["height"]
+    )
+
+
+def verificar_conflitos(acoes: dict) -> list:
+    """Avisos de conflito entre eventos que leem a tela. Lista vazia = sem conflito.
+
+    acoes: nome do evento -> ação. Só eventos ativos com leitura de texto entram.
+    Regiões sobrepostas leriam o mesmo código e o enviariam duas vezes.
+    """
+    lidas = []
+    for nome, acao in acoes.items():
+        if not acao_ativa(acao):
+            continue
+        n = normalizar_acao(acao)
+        if n["ler_texto"] and n["regiao_texto"]:
+            lidas.append((nome, n["regiao_texto"]))
+    avisos = []
+    for i, (nome_a, regiao_a) in enumerate(lidas):
+        for nome_b, regiao_b in lidas[i + 1:]:
+            if regioes_se_sobrepoem(regiao_a, regiao_b):
+                avisos.append(
+                    f"Os eventos '{nome_a}' e '{nome_b}' leem regiões sobrepostas: "
+                    "o mesmo código seria enviado duas vezes."
+                )
+    return avisos
+
+
+def _capturar_regiao(regiao):
+    """Captura só a região marcada, com a mesma escala usada pelo clique."""
+    import mss
+    import numpy as np
+    with mss.mss() as sct:
+        captura = sct.grab({k: int(regiao[k]) for k in ("top", "left", "width", "height")})
+    return np.array(captura)[:, :, :3]
+
+
 def tipo_da_acao(acao: dict) -> str:
     return acao.get("tipo", "unica")
 
@@ -134,7 +336,8 @@ class ControleAcao:
     Enquanto a sequência roda, novas detecções são ignoradas.
     """
 
-    def __init__(self, acao: dict, threshold: float, executor=None, on_resultado=None):
+    def __init__(self, acao: dict, threshold: float, executor=None, on_resultado=None,
+                 leitor=None):
         n = normalizar_acao(acao)
         self._tipo = tipo_da_acao(n)
         self._cliques = n["cliques"] if n["usar_cliques"] else []
@@ -152,6 +355,20 @@ class ControleAcao:
             passos_mensagem(self._texto)
         if self._tipo == "periodica" and self._texto is None:
             raise ValueError("Ação periódica precisa de mensagem")
+        # Leitura de texto: a mensagem guarda o modelo; o trecho entra na hora do disparo.
+        self._texto_base = self._texto
+        self._ler_texto = bool(n["ler_texto"])
+        self._regiao_texto = n["regiao_texto"]
+        self._posicao_leitura = int(n["posicao_leitura"])
+        self._tempo_leitura = float(n["tempo_limite_leitura_s"])
+        self._leitor = leitor or ler_texto_na_tela
+        if self._ler_texto:
+            if self._texto_base is None:
+                raise ValueError("Ler texto precisa de uma mensagem")
+            if not self._regiao_texto:
+                raise ValueError("Ler texto precisa de uma região marcada na tela")
+            if self._posicao_leitura == 0:
+                raise ValueError("posicao_leitura não pode ser 0")
         self._limite_rearme = float(threshold) - MARGEM_REARME
         self._executor = executor or executar_passos
         self._on_resultado = on_resultado
@@ -202,7 +419,12 @@ class ControleAcao:
             self._worker.join(timeout)
 
     def _executar_uma_vez(self, primeira: bool = True) -> bool:
-        """Uma execução: cliques e mensagem. As esperas valem só na primeira.
+        """Uma execução, sob a trava de envio (outro evento não intercala)."""
+        with _TRAVA_ENTRADA:
+            return self._executar_uma_vez_sem_trava(primeira)
+
+    def _executar_uma_vez_sem_trava(self, primeira: bool = True) -> bool:
+        """Cliques e mensagem. As esperas valem só na primeira.
 
         Retorna False se foi cancelada durante a espera.
         """
@@ -238,6 +460,8 @@ class ControleAcao:
         try:
             if self._espera_clique and self._parar.wait(self._espera_clique):
                 return  # cancelado durante a espera
+            if self._ler_texto and not self._preparar_leitura():
+                return  # sem leitura: não clica nem envia nada
             if self._tipo == "loop":
                 if not self._executar_loop():
                     return
@@ -245,20 +469,39 @@ class ControleAcao:
                 if not self._executar_uma_vez(primeira=True):
                     return
             else:
-                self._executor(passos_cliques(self._cliques))
-                if self._espera_mensagem and self._parar.wait(self._espera_mensagem):
-                    return
                 total = envios_periodicos(self._duracao, self._intervalo)
                 for k in range(total):
                     if self._parar.is_set():
                         break
-                    self._executor(passos_mensagem(self._texto))
+                    with _TRAVA_ENTRADA:
+                        if k == 0:
+                            self._executor(passos_cliques(self._cliques))
+                            if self._espera_mensagem and self._parar.wait(self._espera_mensagem):
+                                return
+                        self._executor(passos_mensagem(self._texto))
                     if k < total - 1:
                         self._parar.wait(self._intervalo)
             sucesso = True
         except Exception:
             logger.exception("Falha ao executar a ação do evento")
         self._avisar(sucesso)
+
+    def _preparar_leitura(self) -> bool:
+        """Lê o trecho e monta a mensagem. Sem trecho, a ação não envia nada.
+
+        Lê antes de clicar, para que uma leitura falha não deixe o clique
+        feito e a mensagem pela metade.
+        """
+        leitura = self._leitor(
+            self._regiao_texto, self._posicao_leitura, self._tempo_leitura, self._parar,
+        )
+        if leitura is None:
+            if not self._parar.is_set():
+                logger.warning("Leitura de texto não encontrou trecho; mensagem não enviada")
+                self._avisar(False)
+            return False
+        self._texto = montar_mensagem(self._texto_base, leitura)
+        return True
 
     def _avisar(self, sucesso: bool):
         if self._on_resultado is not None:

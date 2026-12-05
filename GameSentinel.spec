@@ -1,11 +1,13 @@
 # -*- mode: python ; coding: utf-8 -*-
 
+from PyInstaller.utils.hooks import collect_data_files
+
 
 analysis = Analysis(
     ['main.py'],
     pathex=[],
     binaries=[],
-    datas=[('assets', 'assets')],
+    datas=[('assets', 'assets')] + collect_data_files('rapidocr_onnxruntime'),
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
